@@ -6,8 +6,10 @@
 #include <vector>
 
 namespace ispentit::statements {
-inline constexpr std::string_view parser_sgml = "ofx-sgml-1";
-inline constexpr std::string_view parser_xml = "ofx-xml-2";
+inline constexpr std::string_view previous_parser_sgml = "ofx-sgml-1";
+inline constexpr std::string_view previous_parser_xml = "ofx-xml-2";
+inline constexpr std::string_view parser_sgml = "ofx-sgml-2";
+inline constexpr std::string_view parser_xml = "ofx-xml-3";
 
 // One statement account inside an OFX-family file, or one QIF account section.
 // name is the evidence label used for explicit mapping. It is not an account identity.
@@ -31,6 +33,9 @@ struct Index {
 // aso keeps that file label and then uses the SGML or XML parser the body requires.
 // An unlabeled OFX body is stored as ofx. Parsing does not modify the caller's bytes or any file.
 Index inspect(std::string_view bytes, std::string_view label, const std::function<void()>& checkpoint = {});
+// Only for retained evidence. The parser identity comes from the stored batch.
+Index inspect_retained(std::string_view bytes, std::string_view label, std::string_view parser,
+                       const std::function<void()>& checkpoint = {});
 qif::Result parse_mapped(std::string_view bytes, const Index& index, std::size_t account, qif::DateOrder order,
                          const Currency& currency, const std::function<void()>& checkpoint = {});
 // Reparse one stored occurrence slice. QIF uses the existing record parser.

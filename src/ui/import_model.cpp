@@ -50,7 +50,7 @@ QString occurrenceKey(const imports::Occurrence& id) { return text(id.batch)+":"
 // Suggestion and result marks for the ledger. A payment shown twice is the bank
 // line plus the extra entry created from the other account. A result mark is a
 // merge that kept this row, or a link between two postings that both stay.
-void publishLedgerAttention(app::ImportRepository& repo,const app::ReviewSheet& review,QVariantMap& state) {
+void publishLedgerAttention(app::ImportRepository& repo,const app::ReviewSheet& review,QVariantMap& state,const AmountFormat& format) {
     QVariantMap merged,linked,doubles;
     const auto pendingLinks=repo.pending_review_links();
     for(const auto& id:repo.merge_survivors())merged.insert(occurrenceKey(id),true);
@@ -62,13 +62,17 @@ void publishLedgerAttention(app::ImportRepository& repo,const app::ReviewSheet& 
         const auto kept=[](const transfers::Side& side){return side.independent_evidence || side.ledger_entry;};
         // Same shape Review uses for a generated counterpart that a bank line can replace.
         const auto disposable=[](const transfers::Side& side){return !side.independent_evidence && !side.ledger_entry && !side.attached_evidence && !side.proposed_evidence && !side.accepted_unmatched;};
-        struct Created {imports::Occurrence entry;std::int64_t account=0;QString payee;};
-        std::map<QString,Created> generated;
+        struct Created {imports::Occurrence entry;std::int64_t account=0;QString payee,amount;};
+        std::map<std::pair<imports::Occurrence,std::string>,Created> generated;
         QMap<QString,QStringList> linkNames;
         for(const auto& value:repo.transfers()){
             const auto& link=value.link;
             if(link.unresolved || link.destination_released || link.origin.state==transfers::State::removed || link.destination.state==transfers::State::removed)continue;
-            if(kept(link.origin) && disposable(link.destination))generated.emplace(occurrenceKey(link.origin.endpoint.entry),Created{link.destination.endpoint.entry,link.destination.endpoint.account,text(value.payee)});
+            if(kept(link.origin) && disposable(link.destination)){
+                const auto& side=link.destination;
+                generated.emplace(std::pair{link.origin.endpoint.entry,link.origin.endpoint.allocation},
+                    Created{side.endpoint.entry,side.endpoint.account,text(value.payee),text(display_amount(side.amount,format))+" "+text(side.amount.currency().code())});
+            }
             if(!kept(link.origin) || !kept(link.destination))continue;
             const auto mark=[&](const transfers::Side& side,std::int64_t other){
                 if(repo.transaction_accepted(side.endpoint.entry) && std::find(pendingLinks.begin(),pendingLinks.end(),link.identity)==pendingLinks.end())return;
@@ -95,14 +99,25 @@ void publishLedgerAttention(app::ImportRepository& repo,const app::ReviewSheet& 
                 const auto consider=[&](const app::ReviewTransaction& bank,const Created& created,const app::ReviewTransaction& other){
                     if(created.account!=bank.account || created.entry==bank.identity || repo.transaction_accepted(bank.identity))return;
                     QVariantMap shared{{"question",text(question.key)},{"originBatch",text(origin.identity.batch)},{"originOrdinal",static_cast<int>(origin.identity.ordinal)},{"counterpartBatch",text(candidate.identity.batch)},{"counterpartOrdinal",static_cast<int>(candidate.identity.ordinal)},{"leftAllocation",text(candidate.suggested_left_allocation)},{"rightAllocation",text(candidate.suggested_right_allocation)},{"needsSplit",needsSplit},{"bankPayee",text(bank.draft.payee)},{"createdPayee",created.payee.isEmpty()?QString("Extra entry"):created.payee},{"otherAccount",accountName(other.account)},{"rowAccount",QString::number(bank.account)}};
+                    shared["matchCount"]=static_cast<int>(question.rows.size()-1);
+                    shared["generation"]=QString::number(review.generation);
+                    shared["createdAmount"]=created.amount;
+                    shared["bankDate"]=text(display_date(bank.draft.date,state.value("dateFormat").toString().toStdString()));
+                    shared["bankAmount"]=text(display_amount(bank.draft.transaction.effective_total(),format));
                     auto createdPeer=shared;createdPeer.insert("key",occurrenceKey(created.entry));createdPeer.insert("batch",text(created.entry.batch));createdPeer.insert("ordinal",static_cast<int>(created.entry.ordinal));createdPeer.insert("payee",created.payee.isEmpty()?QString("Extra entry"):created.payee);
                     auto bankPeer=shared;bankPeer.insert("key",occurrenceKey(bank.identity));bankPeer.insert("batch",text(bank.identity.batch));bankPeer.insert("ordinal",static_cast<int>(bank.identity.ordinal));bankPeer.insert("payee",text(bank.draft.payee));
                     add(bank.identity,text(bank.draft.payee),createdPeer);add(created.entry,created.payee.isEmpty()?QString("Extra entry"):created.payee,bankPeer);
                 };
-                const auto fromOrigin=generated.find(occurrenceKey(origin.identity));
-                if(fromOrigin!=generated.end())consider(candidate,fromOrigin->second,origin);
-                const auto fromCandidate=generated.find(occurrenceKey(candidate.identity));
-                if(fromCandidate!=generated.end())consider(origin,fromCandidate->second,candidate);
+                const auto match=[&](const app::ReviewTransaction& other,const std::string& suggested,const app::ReviewTransaction& bank){
+                    const auto& parts=other.draft.transaction.allocations();
+                    // An ambiguous split must be chosen in Review. Do not guess
+                    // which generated posting will be removed.
+                    if(suggested.empty() && parts.size()!=1)return;
+                    const auto found=generated.find({other.identity,suggested.empty()?parts.front().identity:suggested});
+                    if(found!=generated.end())consider(bank,found->second,other);
+                };
+                match(origin,candidate.suggested_left_allocation,candidate);
+                match(candidate,candidate.suggested_right_allocation,origin);
             }
         }
     }
@@ -115,10 +130,14 @@ struct AccountRestore {
     app::ImportRepository& repo;
     std::int64_t home;
     bool moved=false;
-    explicit AccountRestore(app::ImportRepository& repository):repo(repository),home(repository.account().identity){}
-    void select(std::int64_t id){if(id!=repo.account().identity){repo.select_account(id);moved=true;}}
-    void restore(){if(!moved)return;repo.select_account(home);moved=false;}
-    ~AccountRestore(){if(!moved)return;try{repo.select_account(home);}catch(...){}}
+    explicit AccountRestore(app::ImportRepository& repository):repo(repository),home(repository.account_selected()?repository.account().identity:0){}
+    void select(std::int64_t id){if(!repo.account_selected() || id!=repo.account().identity){repo.select_account(id);moved=true;}}
+    void restore(){
+        if(!moved)return;
+        if(home)repo.select_account(home);else repo.release_account_selection();
+        moved=false;
+    }
+    ~AccountRestore(){try{restore();}catch(...){}}
 };
 struct TransferChoice {
     transfers::AllocationFact fact;
@@ -213,10 +232,10 @@ QVariantMap allocationMap(const Allocation& a,const QVariantMap& labels, const A
     auto label=qif::transfer_destination(a.category)?"Transfer destination: "+text(a.category):categoryId.isEmpty()?(a.category.empty()?QString("Uncategorized"):"Unmapped: "+text(a.category)):display.value("path",text(a.category)).toString()+(display.value("archived").toBool()?" [Archived]":"");
     const auto destination=qif::transfer_destination(a.category).value_or(a.category);
     QString accountId;
-    for(const auto& value:labels.value("@aliases").toList()) {
+    if(a.needs_name_resolution())for(const auto& value:labels.value("@aliases").toList()) {
         const auto alias=value.toMap();if(!app::account_name_matches(str(alias.value("name")),destination))continue;
         if(!accountId.isEmpty() && accountId!=alias.value("accountId").toString()){label="Ambiguous account alias: "+text(a.category);break;}
-        accountId=alias.value("accountId").toString();label=categoryId.isEmpty()?"Transfer destination: "+alias.value("display").toString():"Category/account name conflict: "+display.value("path",text(a.category)).toString();
+        accountId=alias.value("accountId").toString();label="Transfer destination: "+alias.value("display").toString();
     }
     return {{"category",text(a.category)},{"memo",text(a.memo)},{"amount",money(a.amount,amountFormat)},
         {"transferDestination",qif::transfer_destination(a.category)?text(std::string(*qif::transfer_destination(a.category))):QString{}},{"transferLabel",money(a.amount,amountFormat)+" · "+label+" · "+text(a.identity)},{"categoryId",categoryId},{"bindingRevision",a.category_binding?QString::number(a.category_binding->catalog_revision):QString{}},
@@ -358,6 +377,7 @@ imports::DraftRow editedDraft(const QVariantMap& a,const std::optional<Money>& o
     std::vector<Allocation> values;const auto splits=a.value("splits").toList();
     if(splits.size()>static_cast<qsizetype>(qif::max_allocations)) throw std::invalid_argument("Too many splits");
     const auto* prior=baseline?&baseline->transaction.allocations():source?&source->source_allocations:nullptr;
+    std::optional<app::CategoryCatalog> restoreCatalog;
     for(const auto& value:splits) {
         const auto v=value.toMap();const auto allocationId=str(v.value("allocationId"));const Allocation* old=nullptr;
         if(prior && !allocationId.empty())for(const auto& candidate:*prior)if(candidate.identity==allocationId){old=&candidate;break;}
@@ -382,6 +402,10 @@ imports::DraftRow editedDraft(const QVariantMap& a,const std::optional<Money>& o
                 const auto catalog=repo.category_catalog();
                 if(v.value("bindingRevision").toString().toLongLong()!=catalog.revision)throw std::invalid_argument("Categories changed. Choose the category again.");
                 next.category_binding=CategoryBinding{chosen,catalog.revision};next.category=display.path;
+            } else if(a.value("restoreImportedText").toBool() && !next.category.empty()) {
+                if(!restoreCatalog)restoreCatalog=repo.category_catalog();
+                if(!repo.restore_imported_category(next,*restoreCatalog))
+                    throw std::invalid_argument("The imported category “"+next.category+"” is unavailable or names an account. Choose a category or Uncategorized for split "+std::to_string(values.size()+1)+" before saving.");
             } else next.category_binding.reset();
             next.category_owner=FieldOwnership::manual;next.category_rule.reset();
         }
@@ -460,7 +484,7 @@ struct ImportModel::Worker {
     std::unique_ptr<app::DocumentGateway> gateway;
     bool active=false,projected=true;
     QString path,filter,passwordNotice;
-    bool canOpen=false, welcomePassword=false, overwriteRequired=false;
+    bool canOpen=false, welcomePassword=false;
     int sort=0; bool descending=true;
     QVariantMap selected,receipt,changePreview,changeReceipt,transferReceipt,transferMergePreview;
     QString reviewSource;
@@ -573,11 +597,21 @@ struct ImportModel::Worker {
     int reportPriorSort=0;bool reportPriorDescending=false;
     std::int64_t reportPriorAccount=0;
     static QString reportKey(const imports::Occurrence& id){return text(id.batch)+":"+QString::number(id.ordinal);}
+    void leaveReportLedger() {
+        if(!reportLedgerActive)return;
+        auto& repo=gateway->repository();
+        if(reportPriorAccount)repo.select_account(reportPriorAccount);
+        else repo.release_account_selection();
+        reportLedgerActive=false;reportMembers.clear();reportRowInfo.clear();reportDetails.clear();
+        filter=reportPriorFilter;sort=reportPriorSort;descending=reportPriorDescending;
+        metadata.clear();cachedAccount.reset();cachedLedger.reset();cachedView.reset();
+        selected.clear();selectedBatch.clear();selection.clear();selectionAnchor.reset();selectionFocus.reset();
+    }
     void reportSelectAccount(const imports::Occurrence& id) {
         const auto found=reportMembers.find(id);
         if(found==reportMembers.end())throw std::invalid_argument("This transaction is not in the opened report.");
         auto& repo=gateway->repository();
-        if(repo.account().identity!=found->second){repo.select_account(found->second);metadata.clear();cachedAccount.reset();cachedLedger.reset();}
+        if(!repo.account_selected() || repo.account().identity!=found->second){repo.select_account(found->second);metadata.clear();cachedAccount.reset();cachedLedger.reset();}
     }
     void reportRequireMembers(const std::set<imports::Occurrence>& ids) {
         for(const auto& id:ids)if(reportMembers.find(id)==reportMembers.end())throw std::invalid_argument("This transaction is not in the opened report.");
@@ -636,7 +670,6 @@ struct ImportModel::Worker {
         int drillPeriod=-1;
         const reports::Result* drillCurrency=nullptr;
         const reports::Category* drillCategory=nullptr;
-        const reports::Cell* drillCell=nullptr;
         if(!drill.isEmpty()){
             drillPeriod=drill.value("period",-1).toInt();
             if(drillPeriod<0 || static_cast<std::size_t>(drillPeriod)>=d.periods.size()
@@ -646,15 +679,12 @@ struct ImportModel::Worker {
             const auto currency=std::find_if(calculated.currencies.begin(),calculated.currencies.end(),[&](const auto& c){return c.currency.definition_id()==currencyId;});
             if(currency==calculated.currencies.end())throw std::invalid_argument("This report currency is no longer available. Open the report and choose an amount again.");
             drillCurrency=&*currency;
-            if(drill.value("total").toBool())drillCell=&currency->totals.at(static_cast<std::size_t>(drillPeriod));
-            else {
+            if(!drill.value("total").toBool()){
                 const auto categoryId=str(drill.value("category"));
                 const auto category=std::find_if(labels.begin(),labels.end(),[&](const auto& label){return label.id==categoryId;});
                 if(category==labels.end() || std::find(d.categories.begin(),d.categories.end(),categoryId)==d.categories.end())
                     throw std::invalid_argument("This report category is no longer available. Open the report and choose an amount again.");
                 drillCategory=&*category;
-                const auto row=std::find_if(currency->rows.begin(),currency->rows.end(),[&](const auto& r){return r.category.id==categoryId;});
-                if(row!=currency->rows.end())drillCell=&row->cells.at(static_cast<std::size_t>(drillPeriod));
             }
         }
         auto ranges=reportRanges(calculated);
@@ -676,7 +706,7 @@ struct ImportModel::Worker {
         reportPdf.reset();reportPdfState.clear();
         reportSnapshot=std::move(calculated);if(!reportLedgerActive)reportDetails.clear();
         reportResult={{"id",text(d.id)},{"name",text(d.name)},{"graph",text(d.graph)},{"periods",ranges},{"currencies",results},{"stale",false},{"accountNames",accountNames}};
-        if(drillCurrency)openReportDrill(*drillCurrency,drillPeriod,drillCategory,drillCell);
+        if(drillCurrency)openReportDrill(*drillCurrency,drillPeriod,drillCategory);
     }
     void reportDrill(const QVariantMap& args){
         if(!reportSnapshot || reportResult.value("stale").toBool())throw std::invalid_argument("Refresh this report before opening its transactions.");
@@ -685,42 +715,52 @@ struct ImportModel::Worker {
         const auto& c=reportSnapshot->currencies[static_cast<std::size_t>(currency)];
         if(row< -1 || (row>=0 && static_cast<std::size_t>(row)>=c.rows.size()))throw std::invalid_argument("Choose a report category.");
         const auto* category=row<0?nullptr:&c.rows[static_cast<std::size_t>(row)];
-        const auto& cell=category?category->cells[static_cast<std::size_t>(period)]:c.totals[static_cast<std::size_t>(period)];
-        openReportDrill(c,period,category?&category->category:nullptr,&cell);
+        openReportDrill(c,period,category?&category->category:nullptr);
     }
-    void openReportDrill(const reports::Result& currency,int period,const reports::Category* category,const reports::Cell* cell){
-        if(!reportLedgerActive){reportPriorFilter=filter;reportPriorSort=sort;reportPriorDescending=descending;reportPriorAccount=gateway->repository().account().identity;}
+    void openReportDrill(const reports::Result& currency,int period,const reports::Category* category){
+        if(!reportLedgerActive){
+            auto& repo=gateway->repository();
+            reportPriorFilter=filter;reportPriorSort=sort;reportPriorDescending=descending;
+            reportPriorAccount=repo.account_selected()?repo.account().identity:0;
+        }
         reportMembers.clear();reportRowInfo.clear();
         reportLedgerActive=true;reportPeriod=period;reportTotal=!category;reportCategory=category?category->id:"";reportCurrency=currency.currency.definition_id();
         filter.clear();cachedView.reset();selection.clear();selectionAnchor.reset();selectionFocus.reset();selected.clear();selectedBatch.clear();
-        QVariantList details;
-        if(cell)for(auto index:cell->entries){const auto& e=reportSnapshot->entries[index];
-            reportMembers.insert_or_assign(imports::Occurrence{e.batch,e.ordinal},e.account);
-            // Negation may overflow even when cancellation makes a cell valid.
-            // Format signed spending directly from the decimal string in that case.
-            auto amount=money(e.amount,amountFormat);if(e.amount.units()<0)amount.remove(0,1);else if(e.amount.units()>0)amount.prepend('-');
-            QString label="Uncategorized";for(const auto& row:currency.rows)if(row.category.id==e.category){label=text(row.category.name);break;}
-            details.push_back(QVariantMap{{"date",dateText(e.date)},{"account",text(e.account_name)},{"payee",text(e.payee)},{"memo",text(e.memo)},{"category",label},{"amount",amount},{"accepted",e.committed}});
-        }
+        metadata.clear();
         const auto& range=reportSnapshot->periods[static_cast<std::size_t>(period)];
         const QVariantMap key{{"currency",text(reportCurrency)},{"category",text(reportCategory)},{"total",reportTotal},
             {"period",period},{"periodKey",reportPeriodKey(reportSnapshot->definition,static_cast<std::size_t>(period))}};
         reportDetails={{"title",category?text(category->name):QString("Total")},{"period",text(range.label)+" · "+dateText(range.start)+" – "+dateText(range.end)},
-            {"currency",text(currency.currency.code())},{"total",money(cell?cell->amount:Money(0,currency.currency),amountFormat)},{"rows",details},{"cell",key}};
+            {"currency",text(currency.currency.code())},{"cell",key}};
     }
 
     void buildReportLedger(app::OperationContext* context) {
         app::OperationContext refreshContext;
         if(!context)context=&refreshContext;
         auto& repo=gateway->repository();
-        if(reportResult.value("stale").toBool() && reportSnapshot && context){
+        if(!reportSnapshot)return;
+        const auto currentResult=[&]() -> const reports::Result& {
+            const auto& currencies=reportSnapshot->currencies;
+            const auto result=std::find_if(currencies.begin(),currencies.end(),[&](const auto& c){return c.currency.definition_id()==reportCurrency;});
+            if(result==currencies.end())throw std::runtime_error("The report currency is no longer available.");
+            return *result;
+        };
+        if(reportResult.value("stale").toBool()){
             const auto definition=reportSnapshot->definition;
             try {showReport(definition,*context);reportDetails.remove("refreshError");}
-            catch(const std::exception&){reportDetails["refreshError"]="The report could not refresh. Return to the report and choose Refresh.";}
+            catch(const std::exception&){
+                context->checkpoint();
+                // Mixing the last successful result with the current ledger
+                // would attribute outdated amounts to the edited transactions.
+                reportDetails["refreshError"]="The report could not refresh. Return to the report and choose Refresh.";
+                reportDetails.remove("total");reportDetails.remove("rows");reportRowInfo.clear();
+                selected.clear();selectedBatch.clear();selection.clear();selectionAnchor.reset();selectionFocus.reset();
+                const Money zero(0,currentResult().currency);
+                cachedView=std::make_shared<const app::LedgerView>(app::LedgerView{{},{},{},zero,zero,zero});
+                return;
+            }
         }
-        if(!reportSnapshot)return;
-        const auto result=std::find_if(reportSnapshot->currencies.begin(),reportSnapshot->currencies.end(),[&](const auto& c){return c.currency.definition_id()==reportCurrency;});
-        if(result==reportSnapshot->currencies.end())throw std::runtime_error("The report currency is no longer available.");
+        const auto* result=&currentResult();
         const reports::Cell* cell=nullptr;
         if(reportTotal)cell=&result->totals.at(static_cast<std::size_t>(reportPeriod));
         else for(const auto& row:result->rows)if(row.category.id==reportCategory)cell=&row.cells.at(static_cast<std::size_t>(reportPeriod));
@@ -728,9 +768,28 @@ struct ImportModel::Worker {
         std::map<imports::Occurrence,QStringList> allocations;
         // The last allocation can leave a category after editing or applying a rule.
         reportDetails["total"]=money(cell?cell->amount:Money(0,result->currency),amountFormat);
-        if(cell){
-            for(auto i:cell->entries){const auto& e=reportSnapshot->entries[i];const imports::Occurrence id{e.batch,e.ordinal};contributions[id].push_back(e.amount);allocations[id].push_back(text(e.allocation));}
+        // Keep departing transactions visible, but discover all contributors
+        // afresh, including accounts absent when the user opened the amount.
+        // When a category nets to zero its allocations survive in the period total.
+        const auto& entries=cell?cell->entries:result->totals.at(static_cast<std::size_t>(reportPeriod)).entries;
+        const auto spending=[](const Money& value,const AmountFormat& format){
+            // Reverse the sign in text to avoid negating INT64_MIN.
+            auto amount=money(value,format);
+            if(value.units()<0)amount.remove(0,1);else if(value.units()>0)amount.prepend('-');
+            return amount;
+        };
+        QVariantList details;
+        for(const auto i:entries){
+            const auto& e=reportSnapshot->entries[i];
+            if(!reportTotal && e.category!=reportCategory)continue;
+            const imports::Occurrence id{e.batch,e.ordinal};
+            reportMembers.insert_or_assign(id,e.account);
+            contributions[id].push_back(e.amount);
+            allocations[id].push_back(text(e.allocation));
+            const auto label=e.category.empty()?QString("Uncategorized"):categoryById.value(text(e.category)).toMap().value("name").toString();
+            details.push_back(QVariantMap{{"date",dateText(e.date)},{"account",text(e.account_name)},{"payee",text(e.payee)},{"memo",text(e.memo)},{"category",label},{"amount",spending(e.amount,amountFormat)},{"accepted",e.committed}});
         }
+        reportDetails["rows"]=details;
         std::vector<app::LedgerRow> rows;reportRowInfo.clear();
         std::set<std::int64_t> accounts;for(const auto& [id,account]:reportMembers)accounts.insert(account);
         // transfers() only includes links for the open account. Collect each shown account.
@@ -747,17 +806,22 @@ struct ImportModel::Worker {
                     allocation.category=transfer==transferCategories.end()?allocationMap(allocation,categoryById,amountFormat).value("categoryDisplay").toString().toStdString():transfer->second;
                 }
                 row.draft.transaction=row.draft.transaction.corrected(row.draft.transaction.effective_total(),std::move(values));
-                const auto amounts=contributions.find(row.identity);QString included="0";
-                if(amounts!=contributions.end()){
-                    const auto total=imports::sum(result->currency,amounts->second);included=money(total,amountFormat);
-                    if(total.units()<0)included.remove(0,1);else if(total.units()>0)included.prepend('-');
-                }
-                reportRowInfo[reportKey(row.identity)]=QVariantMap{{"account",text(acct.name)},{"accountId",QString::number(account)},{"included",included},{"matches",amounts!=contributions.end()},{"allocations",allocations[row.identity]}};
+                const auto amounts=contributions.find(row.identity);
+                const auto total=amounts==contributions.end()?Money(0,result->currency):imports::sum(result->currency,amounts->second);
+                reportRowInfo[reportKey(row.identity)]=QVariantMap{{"account",text(acct.name)},{"accountId",QString::number(account)},
+                    {"included",spending(total,amountFormat)},{"plainIncluded",spending(total,{false,"comma-dot"})},
+                    {"matches",amounts!=contributions.end()},{"allocations",allocations[row.identity]}};
+                if(amounts!=contributions.end())contributions.erase(amounts);
                 rows.push_back(std::move(row));
             }
         }
         restore.restore();
-        auto account=repo.account();account.currency=result->currency;account.opening=Money(0,result->currency);
+        if(!contributions.empty())throw std::runtime_error("Some transactions in this report are unavailable. Refresh the report.");
+        const app::Account account{"",result->currency,"",Money(0,result->currency),false,0,true};
+        const auto reportFields=[&](const imports::Occurrence& id){
+            const auto info=reportRowInfo.value(reportKey(id)).toMap();
+            return app::ReportSearchFields{str(info.value("account")),str(info.value("included")),str(info.value("plainIncluded"))};
+        };
         app::LedgerSearch query(filter.toStdString(),QDate::currentDate().year(),dateFormat);
         std::map<imports::Occurrence,std::string> sources;
         std::size_t sourceBytes=0;
@@ -775,8 +839,7 @@ struct ImportModel::Worker {
             return found->second;
         };
         const bool byAccount=sort==6;
-        auto view=app::search_ledger(account,std::move(rows),query,byAccount?0:std::min(sort,4),byAccount?true:descending,lookup,[&]{return context && context->state.load()==app::OperationContext::requested;});
-        std::erase_if(view.order,[&](auto i){return view.rows[i].identity.batch.empty();});
+        auto view=app::search_ledger(account,std::move(rows),query,byAccount?0:std::min(sort,4),byAccount?true:descending,lookup,[&]{return context && context->state.load()==app::OperationContext::requested;},amountFormat,reportFields);
         // Account is display data on the report list. Group by it after the date order,
         // so one account's rows stay together with the newest date first.
         if(byAccount){
@@ -1068,6 +1131,13 @@ struct ImportModel::Worker {
     std::string selectedBatch;
     std::size_t selectedOrdinal=0;
     std::int64_t selectedRevision=0;
+    // Keep the expected identity and version with the form, even when a worker
+    // command has already inspected a different transaction by the time Save runs.
+    QString editorTarget() const {
+        if(selectedBatch.empty() || !selected.contains("ordinal"))return {};
+        return occurrenceKey({selectedBatch,selectedOrdinal})+":"+QString::number(selectedRevision)+":"+
+            (selectedCommittedToken?QString::number(selectedCommittedToken->revision):QStringLiteral("new"));
+    }
     // Commit identity is deterministic for a batch revision, so restart retries
     // resolve the same durable operation without storing local financial metadata.
     explicit Worker(std::unique_ptr<app::DocumentGateway> g):gateway(std::move(g)){}
@@ -1254,7 +1324,8 @@ struct ImportModel::Worker {
         if(row.review_stale) selected["diagnostic"]=selected.value("diagnostic").toString()+" Choose whether this is already imported or a separate transaction.";
         const auto transferLinks=repo.transfers();
         const auto accountAliases=repo.account_aliases();
-        if(pendingRow)for(const auto& allocation:row.draft->transaction.allocations())if(qif::transfer_destination(allocation.category) || std::any_of(accountAliases.begin(),accountAliases.end(),[&](const auto& alias){return app::account_name_matches(alias.name,allocation.category);})) {
+        if(pendingRow)for(const auto& allocation:row.draft->transaction.allocations())if(allocation.needs_name_resolution() &&
+            (qif::transfer_destination(allocation.category) || std::any_of(accountAliases.begin(),accountAliases.end(),[&](const auto& alias){return app::account_name_matches(alias.name,allocation.category);}))) {
             const transfers::Endpoint endpoint{acct.identity,{batch,ordinal},allocation.identity};bool resolved=false;
             for(const auto& value:transferLinks)for(const auto* side:{&value.link.origin,&value.link.destination})if(side->state!=transfers::State::removed)
                 resolved|=side->endpoint==endpoint || (side->attached_evidence && side->attached_evidence->endpoint==endpoint) || (side->proposed_evidence && side->proposed_evidence->endpoint==endpoint);
@@ -1318,9 +1389,10 @@ struct ImportModel::Worker {
     std::pair<QVariantMap,std::shared_ptr<const app::LedgerView>> snapshot(app::OperationContext* context=nullptr) {
         diag::Span span(diag::Code::snapshot);
         const auto home=QDir::homePath()+"/";const auto full=QFileInfo(path).absoluteFilePath();
-        QVariantMap state{{"displayPath",full.startsWith(home)?"~/"+full.mid(home.size()):full},{"active",active},{"path",path},{"canOpen",canOpen},{"unlockRequired",welcomePassword},{"overwriteRequired",overwriteRequired},{"passwordProtected",gateway->password_protected()},{"passwordNotice",passwordNotice}};
+        QVariantMap state{{"displayPath",full.startsWith(home)?"~/"+full.mid(home.size()):full},{"active",active},{"path",path},{"canOpen",canOpen},{"unlockRequired",welcomePassword},{"passwordProtected",gateway->password_protected()},{"passwordNotice",passwordNotice}};
         if(!active) {state["bulkReceipt"]=bulkReceipt;state["changeReceipt"]=changeReceipt;state["categoryReceipt"]=categoryReceipt;state["ruleReceipt"]=ruleReceipt;return {state,{}};}
         auto& repo=gateway->repository();restoreAccountSort();catalog();state["dateFormat"]=text(dateFormat);state["amountFormatting"]=amountFormat.enabled;state["amountStyle"]=text(amountFormat.style);state["startupImportCleanup"]=startupCleanupNotice;
+        if(reportLedgerActive && !cachedView)buildReportLedger(context);
         if(metadataSelection!=selected.value("batch").toString()){metadata.clear();metadataSelection=selected.value("batch").toString();}
         diag::cache(diag::Code::metadata,metadata.isEmpty()?diag::EventKind::cache_miss:diag::EventKind::cache_hit);
         if(metadata.isEmpty()) {
@@ -1385,7 +1457,7 @@ struct ImportModel::Worker {
             for(const auto& rule:repo.link_exclusions())if(!rule.removed)exclusions.push_back(QVariantMap{{"identity",text(rule.identity)},{"field",text(rule.field)},{"expression",text(rule.expression)},{"account",QString::number(rule.account)},{"regex",rule.regex}});
             state["linkExclusions"]=exclusions;state["linkExclusionPreview"]=linkExclusionPreview;
             state["reviewQuestions"]=questions;state["reviewCount"]=questions.size();state["reviewGeneration"]=QString::number(review.generation);state["canUndoReview"]=review.can_undo;state["canUndoTransferAssignment"]=repo.can_undo_transfer_assignment();state["reviewLinkPreview"]=reviewLinkPreview;
-            publishLedgerAttention(repo,review,state);
+            publishLedgerAttention(repo,review,state,amountFormat);
             QVariantList undoableImports;
             for(const auto& item:repo.undoable_imports()) {
                 QVariantList accounts;for(const auto id:item.accounts)accounts.push_back(QString::number(id));
@@ -1533,7 +1605,8 @@ struct ImportModel::Worker {
                 if(member==group.accounts.end())continue;
                 const auto own=std::find_if(batches.begin(),batches.end(),[&](const auto& v){return str(v.toMap().value("id"))==member->batch;});
                 if(own==batches.end() || own->toMap().value("completed").toBool() || (state.contains("pending") && own->toMap().value("id")!=state.value("pending").toMap().value("id")) || own->toMap().value("status")=="Discarded" || own->toMap().value("status")=="Committed")continue;
-                const auto document=statements::inspect(repo.evidence(member->batch),"");
+                const auto document=statements::inspect_retained(repo.evidence(member->batch),"",group.parser);
+                if(member->source_account>=document.accounts.size())throw std::runtime_error("The saved statement account could not be read.");
                 QVariantList importedCategories;const auto accountAliases=repo.account_aliases();
                 for(const auto& c:document.categories)importedCategories.push_back(QVariantMap{{"name",text(c.name)},{"description",text(c.description)},{"type",c.type=='I'?"Income":c.type=='E'?"Expense":"Unspecified"},{"warning",std::any_of(accountAliases.begin(),accountAliases.end(),[&](const auto& alias){return app::account_name_matches(alias.name,c.name);})?"Import warning: existing account or alias; no ordinary category will be created":""},{"taxSchedule",text(c.tax_schedule)},{"budget",text(c.budget)},{"taxRelated",c.tax_related}});
                 QVariantList blockers;
@@ -1556,7 +1629,6 @@ struct ImportModel::Worker {
             metadata=state;
             }
         } else state=metadata;
-        if(reportLedgerActive && !cachedView)buildReportLedger(context);
         if(!reportsLoaded)loadReports();
         state["exchangePreview"]=exchangePreview;state["qifExportAccounts"]=qifExportAccounts;state["exchangeMessage"]=exchangeMessage;state["actionPreparing"]=repo.action_preparing();
         state["reportPdf"]=reportPdfState;state["reports"]=reportDefinitions;state["reportRevision"]=QString::number(reportCatalog.revision);state["reportResult"]=reportResult;state["reportDetails"]=reportDetails;state["reportLedgerActive"]=reportLedgerActive;state["reportRowInfo"]=reportRowInfo;
@@ -1589,14 +1661,21 @@ struct ImportModel::Worker {
         state["rulesSupported"]=repo.rules_supported();state["rules"]=rules;state["ruleTombstones"]=ruleTombstones;state["ruleRevision"]=QString::number(ruleRevision);
         state["ruleLimit"]=static_cast<int>(rules::EvaluationLimits::rules);
         state["canUndoRules"]=repo.can_undo_account_rules();state["rulePreview"]=rulePreview;state["ruleReceipt"]=ruleReceipt;state["rulePrefill"]=rulePrefill;
-        state["selected"]=selected;state["reviewSource"]=reviewSource;state["changePreview"]=changePreview;state["changeReceipt"]=changeReceipt;
+        auto editor=selected;
+        if(editor.contains("draft")){
+            auto fields=editor.value("draft").toMap();
+            fields["editorTarget"]=editorTarget();
+            editor["draft"]=fields;
+        }
+        state["selected"]=editor;state["reviewSource"]=reviewSource;state["changePreview"]=changePreview;state["changeReceipt"]=changeReceipt;
         state["deletionPreview"]=deletionPreview;state["bulkSupported"]=repo.bulk_supported();state["bulkPreview"]=bulkPreview;state["bulkReceipt"]=bulkReceipt;
         state["reapplyPreview"]=reapplyPreview;state["reapplyReceipt"]=reapplyReceipt;
+        state["historyLoaded"]=historyLoaded;
         state["history"]=history;state["entryHistory"]=entryHistory;state["historyTitle"]=historyTitle;state["historyMore"]=historyMore;state["historyCursor"]=historyCursor;state["historyFocus"]=historyFocus;state["historyFocusBatch"]=historyFocusBatch;state["historyFocusOrdinal"]=historyFocusOrdinal;state["historyNotice"]=historyNotice;
         state["mode"]=projected?"Projected":"Committed";state["sort"]=sort;state["descending"]=descending;
         state["selectedIndex"]=-1;
         // Failed records stay in import review; valid saved rows remain visible.
-        if(!repo.account_selected()) return {state,{}};
+        if(!repo.account_selected() && !reportLedgerActive) return {state,{}};
         diag::cache(diag::Code::search,cachedView?diag::EventKind::cache_hit:diag::EventKind::cache_miss);
         if(!cachedView) {
             diag::Span searchSpan(diag::Code::search);
@@ -1651,7 +1730,7 @@ struct ImportModel::Worker {
                 const auto [begin,end]=found->second.spans[id.ordinal];
                 return std::string_view(found->second.bytes).substr(begin,end-begin);
             };
-            auto view=app::search_ledger(*cachedAccount,*cachedLedger,query,sort,descending,lookup,[&]{return context && context->state.load()==app::OperationContext::requested;});
+            auto view=app::search_ledger(*cachedAccount,*cachedLedger,query,sort,descending,lookup,[&]{return context && context->state.load()==app::OperationContext::requested;},amountFormat);
             if(newManual || revealManual){
                 const auto id=newManual?imports::Occurrence{newManualId,0}:*revealManual;
                 const auto complete=app::ledger_view(*cachedAccount,*cachedLedger,"",sort,descending);
@@ -1727,6 +1806,11 @@ struct ImportModel::Worker {
         diagnosticSaved=false;diagnosticUnchanged=false;diagnosticPresentationFailed=false;passwordNotice.clear();
         reviewSource.clear();
         auto a=input;
+        if(action=="save" || action=="accept_edit" || action=="save_manual"){
+            const auto expected=a.value("editorTarget").toString();
+            if(expected.isEmpty() || expected!=editorTarget())
+                throw std::logic_error("The transaction changed. Reopen it and check the fields before saving.");
+        }
         if(action!="save" || !a.value("confirmManualTransfer").toBool())pendingManualTransferEdit.reset();
         if(active && a.contains("date"))a["date"]=text(parse_display_date(str(a.value("date")),dateFormat));
         if(active && action=="map_import") {
@@ -1735,7 +1819,7 @@ struct ImportModel::Worker {
             a["mappings"]=mappings;
         }
         context.checkpoint();
-        overwriteRequired=false;
+
         if(action=="prepare_create") {
             if(active) throw std::logic_error("Close the current dataset first");
             path=a.value("path").toString();canOpen=false;welcomePassword=false;return;
@@ -1761,10 +1845,11 @@ struct ImportModel::Worker {
             if(action=="create") {
                 if(a.value("protected",true).toBool() && a.value("password").toString().isEmpty()) throw std::invalid_argument("Enter a password to create a password-protected dataset.");
                 if(a.value("protected",true).toBool() && a.value("password")!=a.value("confirmation")) throw std::invalid_argument("Passwords do not match");
+                if(a.value("defaultCategories").toBool())app::check_starter_account_name(str(a.value("name")));
                 const QFileInfo location(path);
-                if(location.exists() && !a.value("overwrite").toBool()) {overwriteRequired=true;throw std::runtime_error((path+" already exists").toStdString());}
+                if(location.exists() || location.isSymLink())throw std::runtime_error("That file already exists. Choose a different filename.");
                 if(!QDir().mkpath(location.absolutePath())) throw std::runtime_error("Cannot create dataset directory");
-                gateway->create_configured(path.toStdString(),a.value("overwrite").toBool(),a.value("protected",true).toBool(),str(a.value("password")),str(a.value("name")),Currency(str(a.value("currency"))),QDate::currentDate().toString(Qt::ISODate).toStdString(),{str(a.value("dateFormat","YYYY-MM-DD")),a.value("defaultCategories",false).toBool()});observedSaved();
+                gateway->create_configured(path.toStdString(),false,a.value("protected",true).toBool(),str(a.value("password")),str(a.value("name")),Currency(str(a.value("currency"))),QDate::currentDate().toString(Qt::ISODate).toStdString(),{str(a.value("dateFormat","YYYY-MM-DD")),a.value("defaultCategories",false).toBool()});observedSaved();
             } else {
                 // An empty password has not been tried. Keep the welcome box so it can be typed.
                 if(action=="unlock" && str(a.value("password")).empty()) throw std::invalid_argument("Enter a password.");
@@ -1807,6 +1892,12 @@ struct ImportModel::Worker {
             const auto update=gateway->change_password(current,password,remove);
             if(update==app::PasswordUpdate::unchanged) diagnosticUnchanged=true;
             else observedSaved();
+            if(update==app::PasswordUpdate::removed_unverified || update==app::PasswordUpdate::changed_unverified) {
+                passwordNotice=update==app::PasswordUpdate::removed_unverified
+                    ? "iSpentIt couldn't verify the file. It may already open without a password. Close and reopen it to check before sharing or copying it."
+                    : "The password changed, but iSpentIt couldn't verify the file. Close it and reopen it with the new password before continuing.";
+                throw std::runtime_error(passwordNotice.toStdString());
+            }
             passwordNotice=update==app::PasswordUpdate::removed?"Password protection removed. Anyone with this file can open it."
                 :update==app::PasswordUpdate::unchanged?"That is already the password for this file."
                 :"Password changed. This file asks for the new password the next time it is opened.";
@@ -1882,7 +1973,10 @@ struct ImportModel::Worker {
         }
         if(action=="report_load"){loadReports();return;}
         if(action=="report_save"){
-            reports::Catalog requested;requested.revision=a.value("revision").toString().toLongLong();
+            if(!reportsLoaded)loadReports();
+            if(a.value("revision").toString()!=QString::number(reportCatalog.revision))
+                throw std::invalid_argument("Reports changed. Copy any edits you want to keep, then discard your changes to load the saved reports.");
+            reports::Catalog requested;requested.revision=reportCatalog.revision;
             for(const auto& item:a.value("reports").toList())requested.definitions.push_back(readReport(item.toMap()));
             try {repo.save_reports(requested);}catch(...){
                 const auto failure=std::current_exception();
@@ -1900,11 +1994,7 @@ struct ImportModel::Worker {
         }
         if(action=="report_drill"){reportDrill(a);return;}
         if(reportLedgerActive && action=="begin_manual")throw std::invalid_argument("Open an account ledger to add a transaction.");
-        if(action=="report_leave"){
-            if(reportPriorAccount)repo.select_account(reportPriorAccount);
-            reportLedgerActive=false;reportMembers.clear();reportRowInfo.clear();reportDetails.clear();
-            filter=reportPriorFilter;sort=reportPriorSort;descending=reportPriorDescending;metadata.clear();cachedAccount.reset();cachedLedger.reset();cachedView.reset();selected.clear();selectedBatch.clear();selection.clear();selectionAnchor.reset();selectionFocus.reset();return;
-        }
+        if(action=="report_leave"){leaveReportLedger();return;}
         if(action=="automatic_review_settings") {
             const auto kind=a.value("kind").toString();
             if(kind!="merge" && kind!="link")throw std::invalid_argument("Choose a matching setting.");
@@ -2344,11 +2434,7 @@ struct ImportModel::Worker {
             return;
         }
         if(action=="select_account" || action=="create_account") {
-            if(reportLedgerActive){
-                reportLedgerActive=false;reportMembers.clear();reportRowInfo.clear();reportDetails.clear();
-                repo.select_account(reportPriorAccount);filter=reportPriorFilter;sort=reportPriorSort;descending=reportPriorDescending;
-                selected.clear();selectedBatch.clear();selection.clear();selectionAnchor.reset();selectionFocus.reset();
-            }
+            leaveReportLedger();
             bool valid=false;const auto id=a.value("id").toString().toLongLong(&valid);
             if(!valid || id<=0)throw std::invalid_argument("Choose a valid account");
             if(action=="create_account") {
@@ -2628,26 +2714,27 @@ struct ImportModel::Worker {
             std::optional<std::int64_t> destination;
             const bool unnamed=document.accounts.size()<=1 && !document.explicit_accounts;
             if(document.accounts.size()==1 || unnamed) {
-                auto identified=unnamed?std::optional<std::int64_t>{}:repo.resolve_account_name(document.accounts.front().name);
+                std::optional<std::int64_t> identified;
+                if(!unnamed && document.format=="qif")identified=repo.resolve_account_name(document.accounts.front().name);
                 if(document.format!="qif") {
                     // Bank account identity is a confirmed source mapping, not
                     // a transfer-name alias. Require one unambiguous destination.
                     const auto& incoming=document.accounts.front();std::set<std::int64_t> matches;
-                    if(identified)matches.insert(*identified);
-                    const auto previous=repo.account_selected()?repo.account().identity:0;
-                    try {
-                        for(const auto& group:repo.import_groups())if(group.state!=app::GroupState::aborted && !group.accounts.empty()) {
-                            repo.select_account(group.accounts.front().account);
-                            const auto old=statements::inspect(repo.evidence(group.accounts.front().batch),"",[&]{context.checkpoint();});
-                            if(old.format=="qif")continue;
-                            for(const auto& member:group.accounts)if(member.source_account<old.accounts.size()) {
-                                const auto& source=old.accounts[member.source_account];
-                                if(!incoming.account_number.empty() && source.account_number==incoming.account_number && source.institution_id==incoming.institution_id && source.account_type==incoming.account_type)matches.insert(member.account);
-                            }
+                    AccountRestore previous(repo);
+                    for(const auto& group:repo.import_groups())if(group.state!=app::GroupState::aborted && !group.accounts.empty()) {
+                        previous.select(group.accounts.front().account);
+                        const auto old=statements::inspect_retained(repo.evidence(group.accounts.front().batch),"",group.parser,[&]{context.checkpoint();});
+                        if(old.format=="qif")continue;
+                        for(const auto& member:group.accounts)if(member.source_account<old.accounts.size()) {
+                            const auto& source=old.accounts[member.source_account];
+                            if(!incoming.account_number.empty() && source.account_number==incoming.account_number &&
+                               source.institution_id==incoming.institution_id && source.type==incoming.type &&
+                               source.currency_code==incoming.currency_code)matches.insert(member.account);
                         }
-                    } catch(...) {if(previous)repo.select_account(previous);else repo.release_account_selection();throw;}
-                    if(previous)repo.select_account(previous);else repo.release_account_selection();
-                    identified=matches.size()==1?std::optional<std::int64_t>(*matches.begin()):std::nullopt;
+                    }
+                    previous.restore();
+                    if(matches.size()==1)for(const auto& account:repo.accounts())
+                        if(account.identity==*matches.begin() && account.currency.code()==incoming.currency_code)identified=account.identity;
                 }
                 if(importTarget.isEmpty())destination=identified;
                 else if(unnamed || (identified && *identified==importTarget.toLongLong()))destination=importTarget.toLongLong();
@@ -2666,14 +2753,23 @@ struct ImportModel::Worker {
                     const auto suggested=oldest.empty()?std::string("1900-01-01"):imports::shift_calendar_date(oldest,-1).value_or(oldest);
                     QString reported=source.reported_balance?text(*source.reported_balance):QString("Not supplied");bool offer_reported=source.reported_balance.has_value();
                     if(source.reported_balance){try{const auto amount=qif::amount(*source.reported_balance,currency);reported=money(amount,amountFormat);offer_reported=amount.units()!=0;}catch(const FinancialError&) {}catch(const std::invalid_argument&) {}}
-                    nextPlan.push_back(QVariantMap{{"source",static_cast<int>(i)},{"name",text(source.name)},{"type",text(source.type)},{"reported",reported},{"offerReportedOpening",offer_reported},{"openingDate",dateText(suggested)},{"currency",text(currency.code())}});
+                    QVariantMap plan{{"source",static_cast<int>(i)},{"name",text(source.name)},{"type",text(source.type)},{"reported",reported},{"offerReportedOpening",offer_reported},{"openingDate",dateText(suggested)},{"currency",text(currency.code())}};
+                    if(document.format!="qif" && !destination) {
+                        plan["institution"]=text(source.institution_id);
+                        plan["identifier"]=text(source.account_number);
+                        if(const auto alias=repo.resolve_account_name(source.name))
+                            for(const auto& account:repo.accounts())if(account.identity==*alias && account.currency==currency)
+                                plan["suggestion"]=QString::number(account.identity);
+                    }
+                    nextPlan.push_back(plan);
                 }
                 preparedImport=PreparedImport{identity(),owned,document.format,document,order};preparedMappings.reset();importMappingArgs.clear();importPlan=std::move(nextPlan);
                 if(destination)execute("map_import",{{"mappings",QVariantList{QVariantMap{{"source",0},{"account",QString::number(*destination)},{"create",false}}}}},context);
                 return;
             }
             if(!destination)throw std::logic_error("No import destination was chosen");
-            if(repo.account().identity!=*destination)execute("select_account",{{"id",QString::number(*destination)}},context);
+            leaveReportLedger();
+            if(!repo.account_selected() || repo.account().identity!=*destination)execute("select_account",{{"id",QString::number(*destination)}},context);
             auto batch=repo.ingest_controlled(identity(),owned,order,context);
             if(batch.processing_incomplete){context.state.store(app::OperationContext::available);context.observeState();batch=repo.resume(batch.id,batch.revision,context);}
             observedSaved(diag::Code::prepare);
@@ -2697,6 +2793,7 @@ struct ImportModel::Worker {
                 }else mappings.push_back({index,item.value("account").toString().toLongLong(),{}});
             }
             if(!preparedMappings){preparedMappings=mappings;importMappingArgs=a.value("mappings").toList();}
+            const auto priorAccount=reportLedgerActive?reportPriorAccount:(repo.account_selected()?repo.account().identity:0);
             std::optional<app::ImportGroup> saved;
             try{saved=repo.prepare_import_group(preparedImport->id,preparedImport->bytes,preparedImport->profile,*preparedMappings,context,preparedImport->label);}
             catch(...){const auto failure=std::current_exception();try{saved=repo.import_group_outcome(preparedImport->id);}catch(...){gateway->close();active=false;selected.clear();selectedBatch.clear();preparedImport.reset();preparedMappings.reset();importPlan.clear();throw std::runtime_error("Import capture outcome is uncertain. Reopen and inspect the account imports before retrying.");}if(!saved){preparedMappings.reset();std::rethrow_exception(failure);}}
@@ -2704,23 +2801,58 @@ struct ImportModel::Worker {
             auto group=*saved;
             preparedImport.reset();importPlan.clear();
             if(group.state==app::GroupState::aborted)throw std::runtime_error("This import was already aborted; choose the file again to start a new import.");
-            accountViews.insert_or_assign(repo.account().identity,AccountView{filter,projected,sort,descending,selectedBatch,selectedOrdinal,selection,selectionAnchor,selectionFocus});
-            try{repo.select_account(group.accounts.front().account);}catch(...){diagnosticPresentationFailed=true;gateway->close();active=false;selected.clear();selectedBatch.clear();throw std::runtime_error("Import source and accounts were saved, but selection failed. Reopen to remove incomplete preparation and import the file again.");}selected.clear();selectedBatch.clear();selection.clear();selectionAnchor.reset();selectionFocus.reset();filter.clear();projected=true;
-            if(group.state==app::GroupState::captured){auto sealed=app::OperationContext::sealed;if(!context.state.compare_exchange_strong(sealed,app::OperationContext::available))throw std::logic_error("Invalid import cancellation gate");context.observeState();group=resumeGroup(group.id,context);}
+            try {
+                leaveReportLedger();
+                if(priorAccount)accountViews.insert_or_assign(priorAccount,AccountView{filter,projected,sort,descending,selectedBatch,selectedOrdinal,selection,selectionAnchor,selectionFocus});
+                repo.select_account(group.accounts.at(0).account);
+            }catch(...){
+                diagnosticPresentationFailed=true;gateway->close();active=false;selected.clear();selectedBatch.clear();
+                throw std::runtime_error(group.state==app::GroupState::captured
+                    ? "The statement and account choices were saved, but the import could not finish. Reopen the file to clear the incomplete import, then check the accounts before trying again."
+                    : "The import was saved, but the account could not be shown. Reopen the file and check the transactions before importing again.");
+            }
+            selected.clear();selectedBatch.clear();selection.clear();selectionAnchor.reset();selectionFocus.reset();filter.clear();projected=true;
+            if(group.state==app::GroupState::captured){
+                auto sealed=app::OperationContext::sealed;
+                if(!context.state.compare_exchange_strong(sealed,app::OperationContext::available))throw std::logic_error("Invalid import cancellation gate");
+                context.observeState();
+                try {group=resumeGroup(group.id,context);}
+                catch(const app::OperationCancelled&){throw;}
+                catch(...){
+                    if(!active)throw;
+                    throw std::runtime_error("The statement and account choices were saved, but the import could not finish. Check Review and the account list before importing again.");
+                }
+            }
 
-            std::size_t added=0,present=0,failed=0;const auto selectedAccount=repo.account().identity;
-            try {for(const auto& member:group.accounts){repo.select_account(member.account);const auto result=repo.import_result(member.batch);added+=result.added+result.unresolved;present+=result.already_present;failed+=result.failed;}}
-            catch(...){repo.select_account(selectedAccount);throw;}
-            repo.select_account(selectedAccount);
+            std::size_t added=0,present=0,failed=0;
+            try {
+                AccountRestore prior(repo);
+                for(const auto& member:group.accounts){
+                    prior.select(member.account);
+                    const auto result=repo.import_result(member.batch);
+                    added+=result.added+result.unresolved;present+=result.already_present;failed+=result.failed;
+                }
+                prior.restore();
+            }catch(...){
+                diagnosticPresentationFailed=true;
+                throw std::runtime_error("The import was saved, but its results could not be shown. Reopen the file and check the transactions before importing again.");
+            }
             importFeedback=QString("Import: %1 added; %2 already present; %3 failed").arg(added).arg(present).arg(failed);
             automaticReviewSource(group.id,context);
-            if(!group.accounts.empty()){const auto batches=repo.batches();const auto b=std::find_if(batches.begin(),batches.end(),[&](const auto& b){return b.id==group.accounts.front().batch;});if(b!=batches.end() && b->count)inspect(b->id,0,context);}
+            try {
+                const auto batches=repo.batches();
+                const auto b=std::find_if(batches.begin(),batches.end(),[&](const auto& b){return b.id==group.accounts.front().batch;});
+                if(b!=batches.end() && b->count)inspect(b->id,0,context);
+            }catch(...){
+                diagnosticPresentationFailed=true;selected.clear();selectedBatch.clear();
+                throw std::runtime_error("The import was saved, but the transaction could not be shown. Reopen the file and check the transactions before importing again.");
+            }
         } else if(action=="resolve_import_categories") {
             std::vector<std::string> selectedNames;for(const auto& name:a.value("selected").toList())selectedNames.push_back(str(name));
             repo.resolve_import_categories(str(a.value("source")),selectedNames,context);observedSaved();
-            if(!selectedBatch.empty())inspect(selectedBatch,selectedOrdinal,context);
             importFeedback="Imported categories applied.";
             automaticReviewSource(str(a.value("source")),context);
+            if(!selectedBatch.empty())inspect(selectedBatch,selectedOrdinal,context);
         } else if(action=="group_resolve_transfers") {
             try{repo.resolve_import_transfers(str(a.value("group")),context);}catch(...){const auto failure=std::current_exception();(void)durableGroup(str(a.value("group")));std::rethrow_exception(failure);}
             if(!selectedBatch.empty())inspect(selectedBatch,selectedOrdinal,context);
@@ -2847,7 +2979,7 @@ struct ImportModel::Worker {
             if(selectionFocus && selection.contains(*selectionFocus))for(const auto& r:repo.current_ledger())if(r.identity==*selectionFocus){date=r.draft.date;break;}
             Money zero(0,repo.account().currency);Allocation only{"","",zero,{},"manual-d-0-0"};only.category_owner=only.memo_owner=FieldOwnership::manual;
             newManual=imports::DraftRow{date,"","",Transaction::manual(zero,{only}),FieldOwnership::manual,FieldOwnership::manual};
-            newManualId="manual-"+identity();selectedBatch=newManualId;selectedOrdinal=0;selectedCommittedToken.reset();
+            newManualId="manual-"+identity();selectedBatch=newManualId;selectedOrdinal=0;selectedRevision=0;selectedCommittedToken.reset();
             selected={{"batch",text(newManualId)},{"ordinal",0},{"editable",true},{"manual",true},{"newManual",true},{"hasImportedOriginal",false},{"draft",draft(*newManual,categoryById,dateFormat,amountFormat)}};
             selection={{newManualId,0}};selectionFocus=imports::Occurrence{newManualId,0};selectionAnchor=selectionFocus;invalidate();
         }
@@ -3005,7 +3137,7 @@ struct ImportModel::Worker {
                     if(a.contains("allocation") && (index<0 || static_cast<std::size_t>(index)>=allocations.size() || !allocations[static_cast<std::size_t>(index)].source_ordinal))throw std::invalid_argument("Choose an imported split for this rule.");
                     if(index>=0 && static_cast<std::size_t>(index)<allocations.size()) {
                         const auto& allocation=allocations[static_cast<std::size_t>(index)];
-                        if(!repo.resolve_account_name(allocation.category) && allocation.category_binding)rule.actions.category=allocation.category_binding->identity;
+                        if(allocation.category_binding)rule.actions.category=allocation.category_binding->identity;
                     }
                 }
                 rulePrefill=ruleMap(rule);
@@ -3045,6 +3177,8 @@ struct ImportModel::Worker {
             } else if(action=="rules_save") {
                 ruleReceipt.clear();
                 if(!rulesLoaded) loadRules();
+                if(a.value("revision").toString()!=QString::number(ruleRevision))
+                    throw std::invalid_argument("Rules changed. Copy any edits you want to keep, then discard your changes to load the saved rules.");
                 const auto expected=ruleRevision;
                 const auto operation=identity();
                 if(a.value("apply").toBool()) {
@@ -3627,7 +3761,13 @@ void ImportModel::command(const QString& action,const QVariantMap& args) {
             worker->invalidate();
             const auto ruleOperation=worker->ruleReceipt.value("operation").toString();
             const auto reapplyOperationText=worker->reapplyReceipt.value("operation").toString();
-            result.error=(action=="report_pdf_save" && result.success)?"The PDF was saved, but the screen could not update. Reopen the iSpentIt file before continuing."
+            result.error=(action=="change_password" && worker->diagnosticSaved)
+                ? (args.value("remove").toBool()
+                    ? (result.success ? "Password protection was removed, but the screen couldn't update. Anyone with the file can open it. Reopen it to check before sharing or copying it."
+                                      : "iSpentIt couldn't verify the file. It may already open without a password. Reopen it to check before sharing or copying it.")
+                    : (result.success ? "The password changed, but the screen couldn't update. Reopen the file with the new password before continuing."
+                                      : "The password changed, but iSpentIt couldn't verify the file. Reopen it with the new password before continuing."))
+                :(action=="report_pdf_save" && result.success)?"The PDF was saved, but the screen could not update. Reopen the iSpentIt file before continuing."
                 :((action=="save_manual" || action=="save" || action=="accept_edit" || action=="undo_edit" || action=="rename_payee_selection" || action=="set_memo_selection" || action=="restore_imported_selection") && worker->diagnosticSaved)?"Edit was saved, but its view could not be refreshed. Reopen and inspect the transaction before retrying."
                 :((action=="undo_action" || action=="redo_action") && worker->diagnosticSaved)?"The change was saved, but the screen could not update. Reopen the file before continuing."
                 :(action=="delete_selection" && worker->diagnosticSaved)?"The transactions were deleted, but the screen could not update. Reopen the file before continuing."
@@ -3635,7 +3775,7 @@ void ImportModel::command(const QString& action,const QVariantMap& args) {
                 :(action=="create_account" && result.success)?"Account was created, but its view could not be refreshed. Reopen and inspect the account list before retrying."
                 :(action=="bank_match_account_settings" && worker->diagnosticSaved)?"The bank match setting was saved, but the screen could not update. Reopen the file and check Settings."
                 :(action=="date_format" && worker->diagnosticSaved)?"The date format was saved, but the screen could not update. Reopen the file and check Settings."
-                :((action=="map_import" || action=="resolve_import_categories" || action=="group_abort" || action=="resume") && result.success)?"Import operation was saved, but its view could not be refreshed. Reopen and inspect the retained import before retrying."
+                :((action=="import" || action=="confirm_import_date" || action=="confirm_import_destination" || action=="map_import" || action=="resolve_import_categories" || action=="group_abort" || action=="resume") && worker->diagnosticSaved)?"Import operation was saved, but its view could not be refreshed. Reopen and inspect the retained import before retrying."
                 :((action=="review_answer" || action=="review_batch" || action=="review_undo") && result.success)?"Review decision was saved, but its view could not be refreshed. Reopen and inspect Review before retrying."
                 :(action=="unmerge" && result.success)?"Unmerge was saved, but the screen could not update. Reopen the file and check the ledger before making more changes."
                 :((action.startsWith("transfer_") || action=="assign_transfer_batch" || action=="release_transfer_batch" || action=="undo_transfer_assignment") && result.success)?"Transfer operation was saved, but its view could not be refreshed. Reopen and inspect transfers before retrying."
@@ -3648,7 +3788,8 @@ void ImportModel::command(const QString& action,const QVariantMap& args) {
                 :((action=="rename_account" || action=="archive_account" || action=="reactivate_account" || action=="delete_account" || action=="correct_opening" || action=="reassign_currency" || action=="undo_account") && result.success)?"Account command was saved, but its view could not be refreshed. Reopen and inspect the account before retrying."
                 :"The screen could not update. Close and reopen the file before continuing.";
             worker->gateway->close();worker->active=false;worker->selected.clear();worker->receipt.clear();
-            result.state={{"active",false},{"path",worker->path},{"bulkReceipt",worker->bulkReceipt},{"changeReceipt",worker->changeReceipt},{"categoryReceipt",worker->categoryReceipt},{"ruleReceipt",worker->ruleReceipt},{"reapplyReceipt",worker->reapplyReceipt}};
+            if(action=="change_password" && worker->diagnosticSaved)worker->welcomePassword=!args.value("remove").toBool();
+            result.state={{"active",false},{"path",worker->path},{"canOpen",action=="change_password" && worker->diagnosticSaved},{"bulkReceipt",worker->bulkReceipt},{"changeReceipt",worker->changeReceipt},{"categoryReceipt",worker->categoryReceipt},{"ruleReceipt",worker->ruleReceipt},{"reapplyReceipt",worker->reapplyReceipt}};
             result.success=false;
         }
         observer.finish(diagnosticId,outcome,persistence,presentation);

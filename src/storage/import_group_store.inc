@@ -49,7 +49,7 @@ void ImportStore::resolve_group_transfers(std::string_view id,const app::Operati
             const imports::Occurrence identity{member.batch,static_cast<std::size_t>(rows.integer(0))};
             const auto row=load_row(identity,false);if(!row.draft || row.excluded_by_clear || row.review_stale)continue;
             for(const auto& allocation:row.draft->transaction.allocations()) {
-                const auto name=transfer_name(allocation.category);
+                const auto name=transfer_name(allocation);
                 if(!name || resolved.contains({identity.batch,identity.ordinal,allocation.identity}))continue;
                 auto destination=destinations.find(*name);
                 if(destination==destinations.end())if(const auto account=resolve_account_name(*name))destination=destinations.emplace(*name,*account).first;
@@ -130,6 +130,7 @@ app::ImportGroup ImportStore::import_group(std::string_view id,bool stream_sourc
     app::ImportGroup result{std::string(id),static_cast<app::GroupState>(group.integer(1)),static_cast<qif::DateOrder>(group.integer(0)),{}};
     Statement source(impl_->db,"SELECT bytes FROM sources WHERE id=?");source.text(1,id);if(!source.row())fail(SQLITE_CORRUPT);
     const auto bytes=source.bytes(0);auto document=indexed_source(impl_->db,id,bytes);
+    result.parser=document.parser;
     GroupSelection selection(impl_->selected_account);
     const auto transfers=all_transfers();
     const auto resolved=resolved_transfers(transfers);
@@ -161,7 +162,7 @@ app::ImportGroup ImportStore::import_group(std::string_view id,bool stream_sourc
         const auto source_stamp=source_currency.definition_id()+":"+std::to_string(static_cast<int>(result.profile));
         auto cached_source=impl_->reviewed_sources.find(batch_id);
         if(impl_->verifying || cached_source==impl_->reviewed_sources.end() || cached_source->second.first!=source_stamp) {
-            document.parser=row_reads.parser;
+            if(document.parser!=row_reads.parser)fail(SQLITE_CORRUPT,"Inconsistent statement parser");
             auto parsed=statements::parse_mapped(bytes,document,source_account,result.profile,source_currency);
             cached_source=impl_->reviewed_sources.insert_or_assign(batch_id,std::pair{source_stamp,std::move(parsed)}).first;
         }
@@ -207,7 +208,7 @@ app::ImportGroup ImportStore::import_group(std::string_view id,bool stream_sourc
             if(!stored){if(active_review){++result.unresolved;blocker(account.identity,batch_id,i,"",record.diagnostic?std::string(qif::message(*record.diagnostic)):"Import processing incomplete");}ready=false;continue;}
             const auto row=load_row({batch_id,i},false,use_grouped_reads?&row_reads:nullptr);
             if(row.matched_generated){if(record.diagnostic && record.repairable)++result.repairs_done;continue;}
-            if(row.draft && !accepted_ordinals.contains(i) && b.state!=app::BatchState::committed && b.state!=app::BatchState::discarded)for(const auto& allocation:row.draft->transaction.allocations())if(const auto destination=transfer_name(allocation.category)) {
+            if(row.draft && !accepted_ordinals.contains(i) && b.state!=app::BatchState::committed && b.state!=app::BatchState::discarded)for(const auto& allocation:row.draft->transaction.allocations())if(const auto destination=transfer_name(allocation)) {
                 const bool linked=resolved.contains({batch_id,i,allocation.identity});
                 const bool eligible=!linked && !row.excluded_by_clear && !row.review_stale && row.decision.disposition==imports::Disposition::include && !account.archived;
                 const std::string status=linked?"Already linked":row.excluded_by_clear?"Excluded by discard":row.review_stale?"Review is stale":row.decision.disposition==imports::Disposition::duplicate?"Excluded as duplicate":row.decision.disposition!=imports::Disposition::include?"Inclusion needs review":account.archived?"Account archived":"Available draft";
@@ -215,7 +216,7 @@ app::ImportGroup ImportStore::import_group(std::string_view id,bool stream_sourc
             }
             if(record.diagnostic && record.repairable)++result.repairs_done;
             if(!row.draft || row.decision.disposition==imports::Disposition::unresolved || (row.review_stale && b.state!=app::BatchState::committed)){if(active_review){++result.unresolved;blocker(account.identity,batch_id,i,"","Review transaction inclusion or duplicate decision");}ready=false;continue;}
-            if(active_review && !accepted_ordinals.contains(i) && b.state!=app::BatchState::committed && row.decision.disposition==imports::Disposition::include)for(const auto& allocation:row.draft->transaction.allocations())if(transfer_name(allocation.category) && !resolved.contains({batch_id,i,allocation.identity})){++result.unresolved;++result.unresolved_transfers;blocker(account.identity,batch_id,i,allocation.identity,"Transfer counterpart is not linked: resolve mapped transfers, then review missing, repeated, or different-date counterparts");}
+            if(active_review && !accepted_ordinals.contains(i) && b.state!=app::BatchState::committed && row.decision.disposition==imports::Disposition::include)for(const auto& allocation:row.draft->transaction.allocations())if(transfer_name(allocation) && !resolved.contains({batch_id,i,allocation.identity})){++result.unresolved;++result.unresolved_transfers;blocker(account.identity,batch_id,i,allocation.identity,"Transfer counterpart is not linked: resolve mapped transfers, then review missing, repeated, or different-date counterparts");}
             if(row.decision.disposition==imports::Disposition::include)amounts.push_back(row.draft->transaction.effective_total());
         }
         if(parsed.diagnostic){if(active_review)++result.unresolved;++result.blocked_records;}

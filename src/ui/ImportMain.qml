@@ -233,7 +233,6 @@ ApplicationWindow {
     Connections {target:diagnosticFileMenu;function onVisibleChanged(){window.diagnosticModalChanged(0,diagnosticFileMenu.visible)}}
     Connections {target:ledgerContext;function onVisibleChanged(){window.diagnosticModalChanged(5,ledgerContext.visible)}}
     Connections {target:accountContext;function onVisibleChanged(){window.diagnosticModalChanged(6,accountContext.visible)}}
-    Connections {target:overwriteDialog;function onVisibleChanged(){window.diagnosticModalChanged(7,overwriteDialog.visible)}}
     Connections {target:openDialog;function onVisibleChanged(){window.diagnosticModalChanged(8,openDialog.visible)}}
     Connections {target:createDialog;function onVisibleChanged(){window.diagnosticModalChanged(9,createDialog.visible)}}
     Connections {target:importMapping;function onVisibleChanged(){window.diagnosticModalChanged(10,importMapping.visible)}}
@@ -268,7 +267,6 @@ ApplicationWindow {
         if(diagnosticFileMenu.visible) modals+=Math.pow(2,0)
         if(ledgerContext.visible) modals+=Math.pow(2,5)
         if(accountContext.visible) modals+=Math.pow(2,6)
-        if(overwriteDialog.visible) modals+=Math.pow(2,7)
         if(openDialog.visible) modals+=Math.pow(2,8)
         if(createDialog.visible) modals+=Math.pow(2,9)
         if(importMapping.visible) modals+=Math.pow(2,10)
@@ -473,7 +471,7 @@ ApplicationWindow {
     function openReviewIssue(issue) {
         if(!reviewIssueEnabled(issue))return
         switch(issue.issueAction) {
-        case "categories": showImportCategories(issue.categorySource); break
+        case "categories": guard(function(){showImportCategories(issue.categorySource)}); break
         case "resume":
             guard(function(){
                 const request={batch:issue.batch,revision:issue.revision}
@@ -1079,6 +1077,9 @@ ApplicationWindow {
     property string historyOpenId: ""
     property string historySelectedKey: ""
     property string historyAccountSeen: ""
+    property bool historyLoading:false
+    property bool historyFailed:false
+    readonly property bool historyReady: !!s.historyLoaded && !historyLoading && !historyFailed
     property var navigation: [{page:"ledger",account:""}]
     property int navigationIndex: 0
     property var pendingAccountNavigation: null
@@ -1182,14 +1183,31 @@ ApplicationWindow {
         if(page==="reports" && !reportId)reportsWorkspace.mode="workspace"
         currentPage=page
     }
-    function navigate(page) {
-        if(workflow.busy || !s.active || page===currentPage) return
+    function loadWorkspace(page, historyRow) {
+        if(page==="history") {
+            historyLoading=true;historyFailed=false
+            if(historyRow)workflow.command("entry_history",historyRow)
+            else workflow.command("history")
+        } else if(page==="categories")workflow.command("category_list")
+        else if(page==="rules" && s.rulesSupported && !rulesDirty)workflow.command("rules_load")
+        else if(page==="reports" && reportsWorkspace.mode==="workspace" && !reportsWorkspace.dirty)workflow.command("report_load")
+    }
+    function navigate(page) { navigateTo(page,null) }
+    function navigateTo(page, historyRow) {
+        if(workflow.busy || !s.active)return
         guard(function(){
-            if(s.reportLedgerActive){pendingReportNavigation=function(){navigate(page)};workflow.command("report_leave");return}
-            rememberAccountViewport()
-            pushNavigation(page)
-            if(page==="ledger")restoreAccountViewport()
-            if(page==="rules"){ruleApplyAllAccounts=true;rulePreviewKey=""}
+            const changingPage=page!==currentPage || (page==="reports" && reportsWorkspace.mode!=="workspace")
+            if(changingPage && s.reportLedgerActive){
+                pendingReportNavigation=function(){navigateTo(page,historyRow)}
+                workflow.command("report_leave");return
+            }
+            if(changingPage){
+                rememberAccountViewport()
+                pushNavigation(page)
+                if(page==="ledger")restoreAccountViewport()
+                if(page==="rules"){ruleApplyAllAccounts=true;rulePreviewKey=""}
+            }
+            loadWorkspace(page,historyRow)
         })
     }
     function chooseAccount(id) {
@@ -1288,6 +1306,7 @@ ApplicationWindow {
     }
     function showNavigationDestination(index, page, focusLedger) {
         navigationIndex=index;currentPage=page
+        if(page==="history")loadWorkspace(page,null)
         if(focusLedger)Qt.callLater(function(){
             if(navigationIndex===index && currentPage===page && ledger.visible)
                 ledger.forceActiveFocus()
@@ -1312,7 +1331,7 @@ ApplicationWindow {
                 workflow.command("report_show",args);return
             }
             reportsWorkspace.mode=destination.reportId?"result":"workspace"
-        } else if(destination.account!==s.accountId) {
+        } else if(destination.account && destination.account!==s.accountId) {
             pendingAccountNavigation={index:index,page:destination.page,focusLedger:focusLedger}
             workflow.command("select_account",{id:destination.account});return
         }
@@ -1351,6 +1370,8 @@ ApplicationWindow {
     function rulesPreviewKey() {return JSON.stringify([ruleApplyAllAccounts?"*":s.accountId,rulesImage(),rulePreviewSingle?ruleIndex:-1,ruleTransactionScope.currentIndex,false])}
     property int ruleEditGeneration: 0
     property var ruleBaseline: []
+    property string ruleBaselineRevision: ""
+    readonly property bool savedRulesChanged: !!s.active && ruleBaselineRevision!==s.ruleRevision
     property var ruleBaselineById: Object.create(null)
     readonly property int ruleLimit: s.ruleLimit||0
     readonly property bool ruleLimitReached: ruleLimit>0 && ruleBaseline.length>=ruleLimit
@@ -1396,6 +1417,7 @@ ApplicationWindow {
     function setRuleBaseline(rows) {
         const byId=Object.create(null)
         for(const row of rows)byId[row.id]=row
+        ruleBaselineRevision=s.ruleRevision||""
         ruleBaseline=rows
         ruleBaselineById=byId
     }
@@ -1476,7 +1498,7 @@ ApplicationWindow {
         if (reportsWorkspace.leaving) return "help:answer-with-reports#keep-and-change-your-reports"
         // Qt Quick dialogs share the main window. Read the visible dialog,
         // never its text, selected values, or an error payload.
-        const dialogs = [bulkCategoryDialog, selectedEditDialog, deleteSelectionDialog, overwriteDialog, importCategories, importMapping, importDateOrder, importDestinationDialog, splitMismatch, unsaved, changePreview, mergePreview, bulkDialog, reapplyDialog, transferSuggestionSettings, ruleSplitDialog, matchedRuleDialog, categoryPicker, renameDialog, deleteAccountDialog, deleteCategoryDialog, correctOpeningDialog, currencyDialog, acceptanceDialog, mappedTransferConfirm, importUndoPicker, importUndoConfirm, discardDialog, closeAuditFailure, quitCommit, linkExclusionDialog, statusExplanationDialog, statusDetails, reviewSurvivor, reviewDifference]
+        const dialogs = [bulkCategoryDialog, selectedEditDialog, deleteSelectionDialog, importCategories, importMapping, importDateOrder, importDestinationDialog, splitMismatch, unsaved, changePreview, mergePreview, bulkDialog, reapplyDialog, transferSuggestionSettings, ruleSplitDialog, matchedRuleDialog, categoryPicker, renameDialog, deleteAccountDialog, deleteCategoryDialog, correctOpeningDialog, currencyDialog, acceptanceDialog, mappedTransferConfirm, importUndoPicker, importUndoConfirm, discardDialog, closeAuditFailure, quitCommit, linkExclusionDialog, statusExplanationDialog, statusDetails, reviewSurvivor, reviewDifference]
         for (const dialog of dialogs) if (dialog.visible) return dialog.helpTarget
         if (!s.active) return "help:create-open-file"
         if (addingAccount) return "help:set-up-accounts#add-an-account"
@@ -1588,20 +1610,36 @@ ApplicationWindow {
         }
         else {ruleModel.remove(index);index=Math.min(index,ruleModel.count-1)}
         openRule(index);updateRulesDirty()
+        if(!rulesDirty && savedRulesChanged)refreshRulesForm()
+    }
+    function stopRuleValidation(focusCategory) {
+        ruleValidatingAll=false;ruleValidationQueue=[];ruleSavingAll=false
+        stayInRules()
+        if(focusCategory)Qt.callLater(function(){
+            if(currentPage!=="rules" || ruleIndex<0 || rulesLeaving)return
+            window.requestActivate()
+            ruleCategoryField.forceActiveFocus()
+            revealRuleEditor()
+        })
+        else revealRuleEditor()
     }
     function saveAllRulesAndLeave() {
-        if(!acceptRuleCategory()){stayInRules();revealRuleEditor();return}
+        if(!acceptRuleCategory()){stopRuleValidation(true);return}
         ruleValidationQueue=dirtyRuleIndices().filter(i=>!ruleModel.get(i).pendingDelete).map(i=>ruleModel.get(i).id)
         ruleValidatingAll=true;validateNextRule()
     }
     function validateNextRule() {
         if(!ruleValidationQueue.length) {
             ruleValidatingAll=false;ruleSavingAll=true;ruleSavingId=""
-            workflow.command("rules_save",{rules:rulesImage()});return
+            workflow.command("rules_save",{revision:ruleBaselineRevision,rules:rulesImage()});return
         }
         let id=ruleValidationQueue.shift()
-        for(let i=0;i<ruleModel.count;i++)if(ruleModel.get(i).id===id){openRule(i);break}
-        previewThisRule()
+        for(let i=0;i<ruleModel.count;i++)if(ruleModel.get(i).id===id){
+            openRule(i)
+            if(!previewThisRule())stopRuleValidation(true)
+            return
+        }
+        stopRuleValidation(false)
     }
     property int ruleIndex: -1
     property string ruleCategoryId: ""
@@ -1895,8 +1933,11 @@ ApplicationWindow {
         if(selected.newManual){dirty=false;pendingAction=next||null;workflow.command("cancel_manual")}
         else {loadEditor();if(next)guard(next)}
     }
+    property string editorTarget: ""
     function loadEditor() {
         let d=selected.draft
+        editorTarget=d ? (d.editorTarget||"") : ""
+        if(!d){editDate.clear();editPayee.clear();editMemo.clear();editTotal.clear()}
         manualSplitAmounts=!!(d && d.manualSplitAmounts);splitEditMessage="";splitSum=""
         automaticSplitIndex=-1;remainderAllocation=d?(d.remainderAllocation||""):""
         splitModel.clear()
@@ -1969,12 +2010,18 @@ ApplicationWindow {
     }
     function loadRulesForm() {
         ledgerRuleDraftId="";returnAfterRuleApply=false
+        rulePreviewKey="";rulePendingPreviewKey="";ruleApplyAfterPreview=false
         ruleSync=true; ruleModel.clear()
         const rows=(s.rules||[]).map(ruleRow)
         setRuleBaseline(rows.map(ruleImage))
         if(rows.length)ruleModel.append(rows)
         ruleMovedIds=({})
         ruleIndex=-1; ruleCategoryId=""; rulesDirty=false; ruleSync=false;ruleEditGeneration++
+    }
+    function refreshRulesForm() {
+        const selectedId=ruleIndex>=0 && ruleIndex<ruleModel.count?ruleModel.get(ruleIndex).id:""
+        loadRulesForm()
+        if(selectedId)for(let i=0;i<ruleModel.count;i++)if(ruleModel.get(i).id===selectedId){openRule(i);break}
     }
     function showRulesPage() {
         if(currentPage==="rules") return
@@ -2142,7 +2189,7 @@ ApplicationWindow {
                     if(!savedRule(id))return
                     ruleSavingAll=false;ruleSavingId=id
                     deleteRuleDialog.close()
-                    workflow.command("rules_save",{rules:ruleBaseline.filter(r=>r.id!==id)})
+                    workflow.command("rules_save",{revision:ruleBaselineRevision,rules:ruleBaseline.filter(r=>r.id!==id)})
                 }}
                 Button {objectName:"keepRule";text:"Keep rule";onClicked:deleteRuleDialog.close()}
             }
@@ -2174,11 +2221,11 @@ ApplicationWindow {
         return true
     }
     function previewThisRule() {
-        if(ruleIndex<0 || ruleModel.get(ruleIndex).pendingDelete || !acceptRuleCategory()) return
-        rulePreviewSingle=true; previewAccountRules()
+        if(ruleIndex<0 || ruleModel.get(ruleIndex).pendingDelete)return false
+        rulePreviewSingle=true;return previewAccountRules()
     }
     function previewAccountRules() {
-        if(!acceptRuleCategory())return
+        if(workflow.busy || !acceptRuleCategory())return false
         let args={accountScope:true,allAccounts:ruleApplyAllAccounts,newOnly:ruleTransactionScope.currentIndex===1,replaceManual:false,unsaved:rulePreviewSingle?ruleChanged(ruleIndex):rulesDirty,singleRule:rulePreviewSingle}
         if(rulePreviewSingle){
             const row=ruleModel.get(ruleIndex)
@@ -2191,6 +2238,7 @@ ApplicationWindow {
         else if(rulesDirty)args.rules=rulesImage()
         rulePendingPreviewKey=rulesPreviewKey();rulePreviewKey=""
         workflow.command("rules_preview",args)
+        return true
     }
     function ruleTargets() {
         const splits=(selected.draft||{}).splits||[]
@@ -2240,7 +2288,7 @@ ApplicationWindow {
         let image=ruleBaseline.filter(r=>r.id!==row.id)
         if(!row.pendingDelete)image.splice(selectedRulePosition(row),0,ruleImage(row))
         ruleSavingAll=false;ruleSavingId=row.id
-        workflow.command("rules_save",{rules:image,apply:apply===true,rule:row.id,newOnly:ruleTransactionScope.currentIndex===1,allAccounts:ruleApplyAllAccounts})
+        workflow.command("rules_save",{revision:ruleBaselineRevision,rules:image,apply:apply===true,rule:row.id,newOnly:ruleTransactionScope.currentIndex===1,allAccounts:ruleApplyAllAccounts})
         return true
     }
     function previewRules() {rulePreviewSingle=false;previewAccountRules()}
@@ -2490,14 +2538,14 @@ ApplicationWindow {
         if(workflow.busy || !dirty)return
         if(transferDateOnly) {
             rememberEditView()
-            workflow.command("save",{date:editDate.text,dateOnly:true})
+            workflow.command("save",{editorTarget:editorTarget,date:editDate.text,dateOnly:true})
             return
         }
         if(!prepareSplitAmounts()){pendingAction=null;return}
         rememberEditView()
         let splits=[]
         for(let i=0;i<splitModel.count;i++) {let a=splitModel.get(i);splits.push({category:a.category,memo:a.memo,amount:a.amount,categoryId:a.categoryId||"",bindingRevision:a.bindingRevision||"",allocationId:a.allocationId||"",categoryTouched:!!a.categoryTouched,memoTouched:!!a.memoTouched,transferAccount:a.transferAccount||""})}
-        workflow.command(selected.newManual?"save_manual":committedEditing?"accept_edit":"save", {remainderAllocation:remainderAllocation,manualSplitAmounts:manualSplitAmounts,kind:"correct",date:editDate.text,payee:editPayee.text,memo:editMemo.text,total:editTotal.text,splits:splits,restoreImportedText:restoringImportedText,payeeTouched:payeeTouched,memoTouched:memoTouched})
+        workflow.command(selected.newManual?"save_manual":committedEditing?"accept_edit":"save", {editorTarget:editorTarget,remainderAllocation:remainderAllocation,manualSplitAmounts:manualSplitAmounts,kind:"correct",date:editDate.text,payee:editPayee.text,memo:editMemo.text,total:editTotal.text,splits:splits,restoreImportedText:restoringImportedText,payeeTouched:payeeTouched,memoTouched:memoTouched})
     }
     onClosing: function(close) {
         if(allowClose) return
@@ -2522,7 +2570,7 @@ ApplicationWindow {
             Button {objectName:"confirmManualTransfer";text:"Break link and save";DialogButtonBox.buttonRole:DialogButtonBox.AcceptRole}
             Button {objectName:"cancelManualTransfer";text:"Cancel";DialogButtonBox.buttonRole:DialogButtonBox.RejectRole}
         }
-        onAccepted:workflow.command("save",{confirmManualTransfer:true})
+        onAccepted:workflow.command("save",{editorTarget:editorTarget,confirmManualTransfer:true})
     }
     Connections {
         target: workflow
@@ -2531,6 +2579,11 @@ ApplicationWindow {
         function onModelAboutToBeReset() { ledger.currentIndex=-1 }
         function onChanged() {if(workflow.busy){cancelAccountDrag();captureReviewView()}}
         function onCompleted(action,success) {
+            const importFinished=success && ["import","confirm_import_date","confirm_import_destination","map_import"].includes(action)
+                && !s.importDestination && !(s.importDateQuestion||{}).example && !(s.importPlan||[]).length
+            if(action==="history" || action==="entry_history"){
+                historyLoading=false;historyFailed=!success
+            }
             if(success && action==="save" && s.manualTransferConfirmation){
                 manualTransferConfirmation.open()
                 return
@@ -2559,8 +2612,16 @@ ApplicationWindow {
             } else if(success && currentPage==="reports" && action==="report_drill") {
                 pushNavigation("reports",s.reportResult.id,s.reportDetails.cell)
             }
-            if(success && action==="report_leave"){reportSearchReturn=null;appliedFilter=s.filter||"";search.text=appliedFilter;editorClosed=true}
-            if(action==="report_leave" && pendingReportNavigation){let next=pendingReportNavigation;pendingReportNavigation=null;if(success)Qt.callLater(next)}
+            if(action==="report_leave"){
+                const next=pendingReportNavigation
+                pendingReportNavigation=null
+                if(success){
+                    reportSearchReturn=null;appliedFilter=s.filter||"";search.text=appliedFilter;editorClosed=true
+                    // Publish the page and navigation position together before another Back.
+                    reportsWorkspace.mode="result"
+                    if(next)next()
+                }
+            }
             if(success && action==="preview_import_undo")importUndoConfirm.open()
             if(success && action==="undo_import"){importUndoConfirm.close();importUndoPicker.close();workspaceFeedback=(s.receipt||{}).summary||"Import undone."}
             if(action==="close" && !success && closingRequested){closingRequested=false;closeAuditFailure.open()}
@@ -2570,18 +2631,19 @@ ApplicationWindow {
                 else {commitBeforeQuit=false;installAfterQuit=false}
             }
 
-            if(success && !contextInspection && (action==="inspect" || (action==="undo_edit" || action==="undo_action" || action==="redo_action") || action==="import"))editorClosed=false
+            if(success && !contextInspection && (action==="inspect" || (action==="undo_edit" || action==="undo_action" || action==="redo_action") || importFinished))editorClosed=false
             if(success)workspaceFeedback=action==="review_batch"?"Selected matches merged. Undo reverses the whole batch.":action==="unmerge"?(pendingUnmergeNotice.indexOf("back in")>=0?"Unmerged. The removed row is back.":pendingUnmergeNotice.length?"Unmerged. These are no longer one transfer.":"Unmerged. The transaction that left the ledger is back."):action==="review_answer"?"Review decision saved.":action==="review_undo"?"Review decision undone.":"Ready"
             if(transferMergeAnnounced && action==="review_link_preview"){transferMergeAnnounced=false;if(success && !(s.reviewLinkPreview||{}).common)workspaceFeedback="Payment merged. The extra entry was removed."}
             if(success && action==="review_rejected_merge_preview" && (s.reviewLinkPreview||{}).rejectedMerge){
                 pendingTransferMerge=s.reviewLinkPreview
                 ledgerTransferMerge.open()
             }
-            if(success && action==="change_password"){
+            if(action==="change_password" && (success || s.passwordNotice || !s.active)){
                 currentPassword.text=""
                 newPassword.text=""
                 confirmPassword.text=""
-                workspaceFeedback=s.passwordNotice||"Password changed."
+                if(success)workspaceFeedback=s.passwordNotice||"Password changed."
+                if(!s.active){settingUp=false;location.text=s.path;unlockPassword.clear()}
             }
             if(action==="close"){currentPassword.text="";newPassword.text="";confirmPassword.text=""}
 
@@ -2605,7 +2667,7 @@ ApplicationWindow {
                     "Deleted both entries. Undo is available.":"Deleted the selected entry and kept the other entry. Undo is available."
                 else workspaceFeedback="Deleted "+deletionCount(removed,"transaction.","transactions.")+(skipped>0?" "+deletionCount(skipped,"linked transaction stays in this account.","linked transactions stay in this account."):"")
             }
-            if(!success){transferMergeAnnounced=false;ruleApplyAfterPreview=false;returnAfterRuleApply=false;rulePreviewKey="";if(ruleValidatingAll){ruleValidatingAll=false;ruleValidationQueue=[];stayInRules();revealRuleEditor()}}
+            if(!success){transferMergeAnnounced=false;ruleApplyAfterPreview=false;returnAfterRuleApply=false;rulePreviewKey="";if(ruleValidatingAll || (action==="rules_save" && rulesLeaving))stopRuleValidation(false)}
             if(success && action==="rules_reapply_apply")workspaceFeedback=(s.reapplyReceipt||{}).summary||"Rules reapplied."
             if(success && (action==="rules_save" || action==="rules_apply" || action==="rules_account_apply" || action==="rules_account_undo"))workspaceFeedback=(s.ruleReceipt||{}).summary||"Rules updated."
             if(success && action.indexOf("transfer_")===0 && !(s.transferMergePreview||{}).id && (s.transferReceipt||{}).operation)workspaceFeedback="Transfer operation saved."
@@ -2629,10 +2691,9 @@ ApplicationWindow {
                 if(success)Qt.callLater(function(){workflow.command("resume",request)})
             }
             if(!s.active) {pendingAccountMenu=null;accountContext.close()}
-            if(action==="create" && s.overwriteRequired)overwriteDialog.open()
             ledger.currentIndex=workflow.selectedRowIndex()
             if(action==="select")ledger.currentIndex=s.selectionIndex===undefined?-1:s.selectionIndex
-            if (!contextInspection && (action==="inspect" || action==="import" || action==="map_import"))
+            if (!contextInspection && (action==="inspect" || importFinished))
                 Qt.callLater(function(){if(ledger.currentIndex>=0) ledger.positionViewAtIndex(ledger.currentIndex,ListView.Contain)})
             if(!success && (action==="save_manual" || action==="save" || action==="accept_edit" || action==="preview_change" || action==="apply_change" || action==="preview_category" || action==="apply_category" || action==="rules_save" || action==="rules_apply" || action==="rules_account_apply" || action==="rules_account_undo" || action==="rules_discard" || action==="rules_preview")) {if(!rulesLeaving)pendingAction=null}
             if (!s.active || (success && (action==="create" || action==="open" || action==="unlock"))) splitViews=({})
@@ -2656,7 +2717,7 @@ ApplicationWindow {
                 searchReturn.chosen=true
             if(success && action==="select" && searchReturn)searchReturn.chosen=true
             if(!s.active || (success && (action==="create" || action==="open" || action==="unlock"))) {
-                historyOpenId="";historySelectedKey="";historyAccountSeen=""
+                historyOpenId="";historySelectedKey="";historyAccountSeen="";historyLoading=false;historyFailed=false
                 duplicateOriginKey="";duplicateCandidateKey="";pendingDuplicateReveal=null;accountSearchReturn=null;reportSearchReturn=null;pendingSearch=null;appliedFilter="";search.clear();resetNavigation()
                 loadCategoryForm();categoryVisitAdditions=[];categorySort="ascending";categorySelection="";categoryReveal="";categoryMenuEntry=({});categoryContext.close()
                 ledgerViewRestore=null;ledgerViewKind=""
@@ -2673,7 +2734,7 @@ ApplicationWindow {
                     loadEditor()
                 }
                 if(action==="correct_opening")correctAmount.text=s.opening
-                if(action==="select_account" || action==="create_account" || action==="map_import" || action==="group_abort" || action==="archive_account" || action==="delete_account") {
+                if(action==="select_account" || action==="create_account" || importFinished || action==="group_abort" || action==="archive_account" || action==="delete_account") {
                     addingAccount=false;splitViews={};accountSearchReturn=null;reportSearchReturn=null;pendingSearch=null;appliedFilter=s.filter||"";search.text=appliedFilter
                     if(pendingReviewLedger)++accountViewportRestoreSerial
                     else if(pendingCounterpart){
@@ -2720,7 +2781,6 @@ ApplicationWindow {
                         currentPage="ledger"
                         Qt.callLater(function(){const index=workflow.occurrenceIndex(request.batch,request.ordinal);if(index>=0){ledger.currentIndex=index;ledger.positionViewAtIndex(index,ListView.Contain)}})
                     }
-                    if(currentPage==="history")Qt.callLater(function(){workflow.command("history")})
                 }
                 if(action.indexOf("transfer_")===0 || action==="assign_transfer_batch" || action==="release_transfer_batch" || action==="undo_transfer_assignment")loadEditor()
                 if(action==="preview_deletion"){
@@ -2745,13 +2805,18 @@ ApplicationWindow {
                 if(action==="apply_change") dismiss(changePreview)
                 if(action==="transfer_merge" && (s.transferMergePreview||{}).id) mergePreview.open()
                 if(action==="transfer_merge_apply") dismiss(mergePreview)
-                if(["delete_selection","rename_payee_selection","set_memo_selection","restore_imported_selection","begin_manual","cancel_manual","save_manual","undo_manual","inspect","entry_history","import","map_import","group_abort","resume","save","accept_edit","undo_edit","undo_action","redo_action","decide","opening","commit","discard","evidence","create","open","unlock","close","apply_change","rename_account","archive_account","reactivate_account","delete_account","correct_opening","reassign_currency","undo_account"].indexOf(action)>=0) loadEditor()
+                if(["delete_selection","rename_payee_selection","set_memo_selection","restore_imported_selection","begin_manual","cancel_manual","save_manual","undo_manual","inspect","entry_history","resolve_import_categories","group_abort","resume","save","accept_edit","undo_edit","undo_action","redo_action","decide","opening","commit","discard","evidence","create","open","unlock","close","apply_change","rename_account","archive_account","reactivate_account","delete_account","correct_opening","reassign_currency","undo_account"].indexOf(action)>=0) loadEditor()
                 if(action==="save" || action==="save_manual" || action==="cancel_manual" || action==="accept_edit" || action==="apply_change") {
                     dirty=false
                     if(pendingAction) {let next=pendingAction;pendingAction=null;guard(next)}
                 }
                 if(action==="rules_load" && !rulesDirty) loadRulesForm()
-                if(action==="rules_save")rulesSaved()
+                if(action==="exchange_import"){
+                    rulePreviewKey="";rulePendingPreviewKey="";ruleApplyAfterPreview=false
+                    if(!rulesDirty)refreshRulesForm()
+                    if(currentPage==="history")loadWorkspace("history",null)
+                }
+                if(action==="rules_save"){if(!dirty)loadEditor();rulesSaved()}
                 if(action==="rules_discard"){loadRulesForm();setRulesLeaving(false);if(pendingAction){let next=pendingAction;pendingAction=null;guard(next)}}
                 if((action==="rules_apply" || action==="rules_account_apply" || action==="rules_account_undo") && !dirty) loadEditor()
                 if(action==="rules_preview" && ruleValidatingAll){validateNextRule()}
@@ -2841,21 +2906,9 @@ ApplicationWindow {
         if(setupDateOverridden)return
         setupDate.setFormat(workflow.suggestedDateFormat(currency.currentText))
     }
-    function createDataset(overwrite) {
+    function createDataset() {
         location.text=workflow.datasetFilename(location.text)
-        workflow.command("create",{path:location.text,name:accountName.text,currency:currency.currentText,protected:protection.checked,password:password.text,confirmation:confirmation.text,overwrite:overwrite,dateFormat:setupDate.format,defaultCategories:defaultCategories.checked})
-    }
-    HelpDialog {
-        helpTarget: "help:create-open-file#choose-a-name-and-place"
-        id:overwriteDialog;objectName:"overwriteDatasetDialog";width:Math.min(600,window.width-64);title:"Overwrite dataset?";modal:true;anchors.centerIn:parent
-        standardButtons:Dialog.Cancel
-        Label {text:location.text+" already exists";textFormat:Text.PlainText;wrapMode:Text.Wrap;width:Math.min(560,window.width-100)}
-        footer:DialogButtonBox {
-            Button {text:"Cancel";DialogButtonBox.buttonRole:DialogButtonBox.RejectRole}
-            Button {text:"Overwrite";objectName:"confirmOverwriteDataset";DialogButtonBox.buttonRole:DialogButtonBox.AcceptRole}
-            onRejected:overwriteDialog.close()
-            onAccepted:{overwriteDialog.close();createDataset(true)}
-        }
+        workflow.command("create",{path:location.text,name:accountName.text,currency:currency.currentText,protected:protection.checked,password:password.text,confirmation:confirmation.text,dateFormat:setupDate.format,defaultCategories:defaultCategories.checked})
     }
     ListModel {id:splitModel}
     ListModel {id:ruleModel}
@@ -2993,7 +3046,7 @@ ApplicationWindow {
             let options=[{id:"",label:"Choose an account"},{id:"new",label:"Create a new account"}]
             for(let a of (s.accounts||[])) options.push({id:a.id,label:a.name+" · "+a.currency+" · #"+a.id})
             choices=options
-            mappings=(s.importPlan||[]).map(function(a){return {source:a.source,account:"",create:false,currency:a.currency,date:a.openingDate,useReportedOpening:false}})
+            mappings=(s.importPlan||[]).map(function(a){return {source:a.source,account:a.suggestion||"",create:false,currency:a.currency,date:a.openingDate,useReportedOpening:false}})
         }
         function update(index,key,value){let rows=mappings.slice();let row=Object.assign({},rows[index]);row[key]=value;rows[index]=row;mappings=rows}
         contentItem:ColumnLayout {
@@ -3015,7 +3068,15 @@ ApplicationWindow {
                     }
                     ColumnLayout {
                         Layout.fillWidth:true
-                        Label {id:accountHeading;text:modelData.name+" · "+modelData.type+(modelData.warning?"\n"+modelData.warning:"")+" · reported balance: "+modelData.reported;textFormat:Text.PlainText;Layout.fillWidth:true;wrapMode:Text.Wrap}
+                        Label {
+                            id:accountHeading
+                            text:(modelData.identifier
+                                ? "Institution "+(modelData.institution||"not supplied")+" · "+(modelData.type||"Account type not supplied")+" · Account "+modelData.identifier+" · "+modelData.currency
+                                : modelData.name+" · "+modelData.type)
+                                +(modelData.warning?"\n"+modelData.warning:"")+" · reported balance: "+modelData.reported
+                                +(modelData.suggestion?"\nA name matches. Check the destination before importing.":"")
+                            textFormat:Text.PlainText;Layout.fillWidth:true;wrapMode:Text.Wrap
+                        }
                         UsableComboBox {objectName:"sourceAccountChoice_"+index;model:importMapping.choices;textRole:"label";currentIndex:importMapping.choices.findIndex(function(c){return c.id===(importMapping.mappings[mappingDelegate.index]||{}).account});Layout.fillWidth:true;Accessible.name:"Destination for "+modelData.name
                             onActivated:function(choiceIndex){let item=importMapping.choices[choiceIndex];importMapping.update(mappingDelegate.index,"account",item.id);importMapping.update(mappingDelegate.index,"create",item.id==="new")}}
                         RowLayout {
@@ -3816,7 +3877,7 @@ ApplicationWindow {
     function transferPair(keys) {
         if(!keys.length || !transferDoubleRows[keys[0]])return null
         const peers=transferDoubleRows[keys[0]].peers||[]
-        if(keys.length===1)return peers.length===1?peers[0]:null
+        if(keys.length===1)return keys[0]===duplicateFocusKey?transferPeer:null
         if(keys.length===2)return peers.find(peer=>peer.key===keys[1])||null
         return null
     }
@@ -3869,7 +3930,7 @@ ApplicationWindow {
             if(pair.rejectedMerge)workflow.command("review_answer",pair.args)
             else {
                 transferMergeAnnounced=true
-                workflow.command("review_link_preview",{question:pair.question,generation:s.reviewGeneration,answer:"link",selected:[{batch:pair.originBatch,ordinal:pair.originOrdinal},{batch:pair.counterpartBatch,ordinal:pair.counterpartOrdinal}],leftAllocation:pair.leftAllocation||"",rightAllocation:pair.rightAllocation||""})
+                workflow.command("review_link_preview",{question:pair.question,generation:pair.generation,answer:"link",selected:[{batch:pair.originBatch,ordinal:pair.originOrdinal},{batch:pair.counterpartBatch,ordinal:pair.counterpartOrdinal}],leftAllocation:pair.leftAllocation||"",rightAllocation:pair.rightAllocation||""})
             }
         })
     }
@@ -4381,6 +4442,12 @@ ApplicationWindow {
                 text:(pendingTransferMerge||{}).rejectedMerge
                      ? "You previously chose Not this transfer for these postings. Merge links the two bank postings and removes the extra entries iSpentIt created for this payment."
                      : "These two rows are the same payment. Merge keeps the bank transaction in this account and removes the extra entry. The payment in "+((pendingTransferMerge||{}).otherAccount||"the other account")+" stays and is connected to it."}
+            Label {
+                Layout.fillWidth:true;wrapMode:Text.Wrap;textFormat:Text.PlainText
+                visible:!!pendingTransferMerge && !pendingTransferMerge.rejectedMerge
+                text:visible ? "Keep "+pendingTransferMerge.bankDate+" · "+pendingTransferMerge.bankPayee+" · "+pendingTransferMerge.bankAmount
+                              +"\nRemove "+pendingTransferMerge.createdPayee+" · "+pendingTransferMerge.createdAmount : ""
+            }
             Repeater {
                 model:(pendingTransferMerge||{}).postings||[]
                 Label {required property string modelData;text:modelData;textFormat:Text.PlainText;wrapMode:Text.Wrap;Layout.fillWidth:true}
@@ -4502,7 +4569,7 @@ ApplicationWindow {
                         NavigableTextField {id:confirmation;objectName:"confirmDatasetPassword";echoMode:TextInput.Password;visible:protection.checked;placeholderText:"Confirm password";Layout.fillWidth:true;Accessible.name:"Confirm password"}
                         Label {textFormat:Text.PlainText;visible:protection.checked;text:"Keep your password safe. If you forget it, you cannot open this file or its backups.";wrapMode:Text.Wrap;Layout.fillWidth:true}
                         Label {textFormat:Text.PlainText;visible:!protection.checked;text:"Anyone with this file or a backup can read your financial information.";wrapMode:Text.Wrap;Layout.fillWidth:true;color:theme.error}
-                        Button {objectName:"createDataset";text:"Create file";enabled:currency.currentIndex>=0;onClicked:createDataset(false)}
+                        Button {objectName:"createDataset";text:"Create file";enabled:currency.currentIndex>=0;onClicked:createDataset()}
                     }
                 }
                 Item {Layout.preferredHeight:32}
@@ -4659,12 +4726,12 @@ ApplicationWindow {
 
                     }
                     Button {objectName:"importStatement";text:"Import…";Layout.fillWidth:true;enabled:!workflow.busy;onClicked:guard(function(){importTarget="";importDialog.open()})}
-                    Button {text:"Import categories…";Layout.fillWidth:true;visible:(s.importCategoryDecisions||[]).length>0;enabled:!workflow.busy;onClicked:showImportCategories()}
+                    Button {text:"Import categories…";Layout.fillWidth:true;visible:(s.importCategoryDecisions||[]).length>0;enabled:!workflow.busy;onClicked:guard(function(){showImportCategories()})}
                     Button {objectName:"reviewNavigation";text:reviewCountText();Accessible.name:reviewCountAccessibleName();Layout.fillWidth:true;enabled:!workflow.busy;highlighted:currentPage==="review";onClicked:reviewSheet.open()}
-                    Button {objectName:"categoryNavigation";text:"Categories";Layout.fillWidth:true;visible:!!s.categoriesSupported;enabled:!workflow.busy;onClicked:guard(function(){navigate("categories");workflow.command("category_list")})}
-                    Button {objectName:"rulesNavigation";text:"Rules";Layout.fillWidth:true;visible:!!s.active;enabled:!workflow.busy;highlighted:currentPage==="rules";onClicked:guard(function(){navigate("rules");if(s.rulesSupported && !rulesDirty)workflow.command("rules_load")})}
-                    Button {objectName:"reportsNavigation";text:"Reports";Layout.fillWidth:true;enabled:!workflow.busy;highlighted:currentPage==="reports";onClicked:guard(function(){navigate("reports");if(!reportsWorkspace.dirty)workflow.command("report_load")})}
-                    Button {objectName:"historyNavigation";text:"Change history";Layout.fillWidth:true;visible:!!s.committedChangesSupported;enabled:!workflow.busy;onClicked:guard(function(){navigate("history");workflow.command("history")})}
+                    Button {objectName:"categoryNavigation";text:"Categories";Layout.fillWidth:true;visible:!!s.categoriesSupported;enabled:!workflow.busy;onClicked:navigate("categories")}
+                    Button {objectName:"rulesNavigation";text:"Rules";Layout.fillWidth:true;visible:!!s.active;enabled:!workflow.busy;highlighted:currentPage==="rules";onClicked:navigate("rules")}
+                    Button {objectName:"reportsNavigation";text:"Reports";Layout.fillWidth:true;enabled:!workflow.busy;highlighted:currentPage==="reports";onClicked:navigate("reports")}
+                    Button {objectName:"historyNavigation";text:"Change history";Layout.fillWidth:true;visible:!!s.committedChangesSupported;enabled:!workflow.busy;onClicked:navigate("history")}
                     Button {objectName:"sidebarSettings";text:"Settings";Layout.fillWidth:true;enabled:!workflow.busy;highlighted:currentPage==="settings";onClicked:navigate("settings")}
                 }
             }
@@ -5069,6 +5136,11 @@ ApplicationWindow {
                         readonly property int ruleCategoryColumnWidth: compactRules?0:Math.min(200,textWidth-ruleNameColumnWidth-ruleTypeColumnWidth)
                         Label {objectName:"rulesHeading";text:s.rulesSupported?"Rules ("+ruleModel.count+")":"Rules";font.pixelSize:20}
                         ColumnLayout {Layout.fillWidth:true;visible:!!s.rulesSupported
+                        Label {
+                            objectName:"ruleConflict";visible:rulesDirty && savedRulesChanged
+                            text:"Rules changed. Copy any edits you want to keep, then discard your changes to load the saved rules."
+                            Layout.fillWidth:true;wrapMode:Text.Wrap;color:theme.error
+                        }
                         Label {objectName:"rulesEmpty";visible:ruleModel.count===0;text:(s.ruleTombstones||[]).length?"No active rules.":"No rules yet."}
                         ClearableSearchField {visible:ruleModel.count>0;id:ruleSearch;objectName:"ruleSearch";placeholderText:"Search rules";Layout.fillWidth:true;onClearRequested:clearSearch()}
                         RowLayout {
@@ -5324,17 +5396,19 @@ ApplicationWindow {
                     Column {
                         id:historyColumn;width:historyPage.availableWidth;spacing:10
                         Label {objectName:"historyHeading";text:"Change history";font.pixelSize:20}
-                        Label {objectName:"historyIntro";visible:(s.history||[]).length>0;text:"Applied changes across this file, newest first. Undo reverses the first action.";wrapMode:Text.Wrap;width:parent.width}
-                        Label {objectName:"historyEmpty";visible:(s.history||[]).length===0;text:"No applied changes to undo.";textFormat:Text.PlainText;wrapMode:Text.Wrap;width:parent.width}
+                        Label {objectName:"historyLoading";visible:historyLoading;text:"Loading change history…"}
+                        Label {objectName:"historyError";visible:historyFailed;text:"Couldn’t load change history. Choose Change history to try again.";color:theme.error;wrapMode:Text.Wrap;width:parent.width}
+                        Label {objectName:"historyIntro";visible:historyReady && (s.history||[]).length>0;text:"Applied changes across this file, newest first. Undo reverses the first action.";wrapMode:Text.Wrap;width:parent.width}
+                        Label {objectName:"historyEmpty";visible:historyReady && (s.history||[]).length===0;text:"No applied changes to undo.";textFormat:Text.PlainText;wrapMode:Text.Wrap;width:parent.width}
                         Label {text:"Redo — next action first";visible:(s.redoHistory||[]).length>0;font.bold:true}
                         Repeater {
                             model:s.redoHistory||[]
                             delegate:Label {required property var modelData;required property int index;objectName:"historyRedo_"+index;text:modelData.label+(modelData.count?" · "+modelData.count+(modelData.count===1?" transaction":" transactions"):"");width:historyColumn.width;wrapMode:Text.Wrap}
                         }
                         Button {objectName:"historyRedo";text:"Redo";visible:(s.redoHistory||[]).length>0;enabled:!!s.canRedoAction && !workflow.busy;onClicked:redoEdit()}
-                        Label {objectName:"historyNotice";visible:(s.historyNotice||"").length>0;text:s.historyNotice||"";textFormat:Text.PlainText;wrapMode:Text.Wrap;width:parent.width}
+                        Label {objectName:"historyNotice";visible:historyReady && (s.historyNotice||"").length>0;text:s.historyNotice||"";textFormat:Text.PlainText;wrapMode:Text.Wrap;width:parent.width}
                         Repeater {
-                            model:s.history||[]
+                            model:historyReady?s.history:[]
                             delegate:Column {
                                 id:historyAction
                                 required property var modelData
@@ -5419,7 +5493,7 @@ ApplicationWindow {
                                 }
                             }
                         }
-                        Button {objectName:"moreCommittedHistory";text:"Older changes";visible:!!s.historyMore;onClicked:workflow.command("history",{before:s.historyCursor,append:true})}
+                        Button {objectName:"moreCommittedHistory";text:"Older changes";visible:historyReady && !!s.historyMore;onClicked:workflow.command("history",{before:s.historyCursor,append:true})}
                     }
                 }
                 UsableScrollView {
@@ -5589,11 +5663,18 @@ ApplicationWindow {
                 }
                 RowLayout {
                     visible:!!transferOrigin;Layout.fillWidth:true
-                    UsableComboBox {objectName:"ledgerSamePaymentCandidates";visible:!!transferOrigin && (transferOrigin.peers||[]).length>1;Layout.preferredWidth:280;model:transferOrigin?(transferOrigin.peers||[]):[];textRole:"payee";currentIndex:transferOrigin?(transferOrigin.peers||[]).findIndex(peer=>transferPeer && peer.key===transferPeer.key):-1;displayText:currentIndex<0?"Choose the other row":currentText;onActivated:transferPeerKey=model[currentIndex].key}
-                    Button {objectName:"ledgerSamePaymentMerge";text:"Merge";enabled:!!transferPeer && !transferPeer.needsSplit && !s.readOnly;onClicked:ledgerMerge()}
-                    Button {objectName:"ledgerSamePaymentNo";text:"Not this transfer";enabled:!!transferPeer && !s.readOnly;onClicked:guard(function(){captureLedgerView("review");answerReview({key:transferPeer.question},"not_linked",[])})}
+                    UsableComboBox {
+                        objectName:"ledgerSamePaymentCandidates";visible:!!transferOrigin && (transferOrigin.peers||[]).length>1
+                        enabled:s.selectionCount===1;Layout.preferredWidth:280
+                        model:transferOrigin?transferOrigin.peers.map(peer=>({key:peer.key,label:peer.bankDate+" · "+peer.payee+" · "+peer.createdAmount})):[]
+                        textRole:"label";currentIndex:model.findIndex(peer=>transferPeer && peer.key===transferPeer.key)
+                        displayText:currentIndex<0?"Choose the other row":currentText
+                        onActivated:function(index){transferPeerKey=model[index].key}
+                    }
+                    Button {objectName:"ledgerSamePaymentMerge";text:"Merge";enabled:!!transferPeer && !transferPeer.needsSplit && !!transferPair(selectionIdentityKeys()) && !s.readOnly;onClicked:ledgerMerge()}
+                    Button {objectName:"ledgerSamePaymentNo";text:transferPeer && transferPeer.matchCount>1?"Reject all "+transferPeer.matchCount+" matches":"Not this transfer";enabled:!!transferPeer && !s.readOnly;onClicked:guard(function(){captureLedgerView("review");answerReview({key:transferPeer.question},"not_linked",[])})}
                     Button {objectName:"ledgerSamePaymentShow";text:transferPeer && workflow.occurrenceIndex(transferPeer.batch,transferPeer.ordinal)<0?"Reveal hidden match (clear filter)":"Show match";enabled:!!transferPeer;onClicked:showTransferPeer()}
-                    Label {Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.Wrap;text:transferPeer && transferPeer.needsSplit?"This payment has more than one split. Open Review and choose Split to link.":(transferPeer?"Keeps the bank transaction in this account and removes the extra entry. "+transferPeer.otherAccount+" keeps its payment.":"")}
+                    Label {Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.Wrap;text:transferPeer && transferPeer.needsSplit?"This payment has more than one split. Open Review and choose Split to link.":(transferPeer?"Keeps the bank transaction in this account and removes the extra entry. "+transferPeer.otherAccount+" keeps its payment."+(transferPeer.matchCount>1?" Rejecting applies to every match in this Review question.":""):"")}
                 }
             }
             UsableScrollView {
@@ -5773,7 +5854,7 @@ ApplicationWindow {
                     }
                     Row {
                         width:parent.width;height:ledgerRow.rowHeight;spacing:0
-                        Repeater {model:window.reportLedger?[record.date,record.payee,record.reportAccount,record.category,record.withdrawal,record.deposit,record.reportMatches?record.reportIncluded:"No longer included"]:[record.date,record.payee,record.category,record.withdrawal,record.deposit,record.balance]
+                        Repeater {model:window.reportLedger?[record.date,record.payee,record.reportAccount,record.category,record.withdrawal,record.deposit,record.reportMatches?record.reportIncluded:record.reportIncluded+" · No longer included"]:[record.date,record.payee,record.category,record.withdrawal,record.deposit,record.balance]
                             Item {
                                 id:ledgerCell
                                 required property int index
@@ -6026,7 +6107,7 @@ ApplicationWindow {
                     Label {textFormat:Text.PlainText;text:selected.decision===0?"Unresolved match":selected.decision===2?(selected.removedDuplicate?"Keep removed: ":"Excluded duplicate: ")+(selected.duplicate||""):"Include as new"}
                     Button {objectName:"includeSeparate";text:"Include as separate transaction";onClicked:guard(function(){workflow.command("decide",{duplicate:false})})}
                     UsableComboBox {id:candidate;objectName:"duplicateCandidate";model:selected.candidates||[];textRole:"label";Layout.fillWidth:true;Accessible.name:"Matching transaction"}
-                    Button {objectName:"inspectRemovalHistory";text:"Inspect removal history";visible:candidate.currentIndex>=0 && !!candidate.model[candidate.currentIndex].removed;onClicked:guard(function(){let c=candidate.model[candidate.currentIndex];navigate("history");workflow.command("entry_history",{batch:c.batch,ordinal:c.ordinal})})}
+                    Button {objectName:"inspectRemovalHistory";text:"Inspect removal history";visible:candidate.currentIndex>=0 && !!candidate.model[candidate.currentIndex].removed;onClicked:{const c=candidate.model[candidate.currentIndex];navigateTo("history",{batch:c.batch,ordinal:c.ordinal})}}
                     Button {objectName:"excludeDuplicate";text:candidate.currentIndex>=0 && candidate.model[candidate.currentIndex].removed?"Keep removed":"Already imported";enabled:candidate.currentIndex>=0;onClicked:guard(function(){let c=candidate.model[candidate.currentIndex];workflow.command("decide",{duplicate:true,batch:c.batch,ordinal:c.ordinal})})}
                 }
                 Label {

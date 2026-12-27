@@ -90,7 +90,7 @@ app::RuleInput rule_input(const app::RowView& viewed,const auto& is_account_cate
     for(const auto& allocation:input.draft.transaction.allocations()){
         add(app::RuleField::allocation_memo,allocation.identity,allocation.memo_rule);
         add(app::RuleField::allocation_category,allocation.identity,allocation.category_rule);
-        if(is_account_category(allocation.category))input.transfer_allocations.push_back(allocation.identity);
+        if(allocation.needs_name_resolution() && is_account_category(allocation.category))input.transfer_allocations.push_back(allocation.identity);
     }
     return input;
 }

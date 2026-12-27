@@ -1,6 +1,6 @@
 # Local application diagnostics
 
-Last updated: 2026-11-04
+Last updated: 2026-12-26
 
 Diagnostics is opt-in, read-only, process-local observation. It does not change the document format, validation, commands, matching policy, encryption or durable boundaries. It contains workload metadata and should be treated as local sensitive information. There is no telemetry, automatic export, screenshot, MCP server or action interface.
 
@@ -129,7 +129,7 @@ Pending bits: 0 startup, 1 guard decision, 2 search, 3 account navigation, 4 cou
 4: protectedCommit
 5: ledgerContext
 6: accountContext
-7: overwriteDialog
+7: unused (removed New file overwrite dialog)
 8: openDialog
 9: createDialog
 10: importMapping

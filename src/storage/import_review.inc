@@ -125,8 +125,8 @@ std::optional<app::RowView> ImportStore::readiness_replacement(const imports::Oc
        saved.excluded_by_clear || saved.matched_generated || saved.review_stale)return {};
     const auto& before=row.draft->transaction.allocations();
     const auto& after=saved.draft->transaction.allocations();
-    if(before.size()!=1 || after.size()!=1 || transfer_name(before.front().category) ||
-       transfer_name(after.front().category))return {};
+    if(before.size()!=1 || after.size()!=1 || transfer_name(before.front()) ||
+       transfer_name(after.front()))return {};
     // The ledger carries this import warning separately from the draft.
     // Changing payee ownership can clear or restore it even for identical text.
     if(app::has_repeated_payee_warning(row.source,*row.draft)!=

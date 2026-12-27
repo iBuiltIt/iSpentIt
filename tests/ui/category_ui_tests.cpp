@@ -113,6 +113,69 @@ private slots:
         QTRY_VERIFY(category().value("deleted").toBool());
         QVERIFY(!catalogNames(window).contains("Secret Stuff"));
     }
+    void restoreBoundCategories_data() {
+        QTest::addColumn<bool>("accepted");
+        QTest::newRow("new")<<false;
+        QTest::newRow("accepted")<<true;
+    }
+    void restoreBoundCategories() {
+        QFETCH(bool,accepted);
+        QTemporaryDir dir;ImportModel model(storage::document_gateway());QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("workflow",&model);engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());auto* root=engine.rootObjects().first();
+        QVERIFY(QTest::qWaitForWindowExposed(qobject_cast<QQuickWindow*>(root)));
+        const auto path=dir.filePath("doc");
+        run(model,"create",{{"path",path},{"protected",false},{"name","Main"},{"currency","CAD"},{"defaultCategories",false}});
+        QFile file(dir.filePath("synthetic.qif"));QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("D1/1/2026\nT-10\nPOne\nLFood\n^\nD2/1/2026\nT-15\nPTwo\nLfood\n^\nD3/1/2026\nT-20\nPThree\nLDining\n^\n");file.close();
+        run(model,"import",{{"path",file.fileName()},{"profile","DMY"}});
+        const auto batch=selected(model).value("batch");
+        if(accepted)run(model,"commit");
+        const auto record=[&](int ordinal){return QVariantMap{{"batch",batch},{"ordinal",ordinal}};};
+        const auto split=[&]{return selected(model).value("draft").toMap().value("splits").toList().value(0).toMap();};
+        run(model,"inspect",record(2));const auto dining=split().value("categoryId");QVERIFY(!dining.toString().isEmpty());
+        run(model,"inspect",record(0));const auto food=split().value("categoryId");QVERIFY(!food.toString().isEmpty());
+        const auto chooseDining=[&]{
+            root->setProperty("pickerIndex",0);
+            QVERIFY(QMetaObject::invokeMethod(root,"chooseCategory",Q_ARG(QVariant,dining),Q_ARG(QVariant,QVariant("Dining"))));
+            wait(model);QCOMPARE(split().value("categoryId"),dining);
+        };
+        const auto restoreSelection=[&](bool success){
+            run(model,"restore_imported_selection",{{"account","1"},{"generation",model.state().value("ledgerEditGeneration")},
+                {"selected",QVariantList{record(1)}}},success);
+        };
+        chooseDining();
+        QVERIFY(QMetaObject::invokeMethod(root,"restoreImportedValues"));
+        QVERIFY(QMetaObject::invokeMethod(root,"saveEditor"));wait(model);
+        QCOMPARE(split().value("categoryId"),food);
+        QCOMPARE(split().value("bindingRevision"),model.state().value("catalogRevision"));
+        QCOMPARE(split().value("categoryOwner").toString(),"manual");
+        run(model,"inspect",record(1));chooseDining();restoreSelection(true);
+        QCOMPARE(split().value("categoryId"),food);
+        QCOMPARE(split().value("categoryDisplay").toString(),"Food");
+        run(model,"close");run(model,"open",{{"path",path}});
+        run(model,"query",{{"filter","category:Food"}});QCOMPARE(model.rowCount(),2);
+        run(model,"query");run(model,"inspect",record(1));
+        run(model,"preview_category",{{"action",accepted?"rename":"archive"},{"id",food},{"name","Groceries"},{"revision",model.state().value("catalogRevision")}});
+        if(accepted){
+            run(model,"create_account",{{"id","2"},{"name","Food"},{"currency","CAD"},{"date","2026-01-01"}});
+            run(model,"select_account",{{"id","1"}});run(model,"inspect",record(1));
+            QCOMPARE(split().value("categoryDisplay").toString(),"Groceries");
+            QVERIFY(!split().value("transferAmount").toBool());
+            run(model,"query",{{"filter","category:Groceries"}});QCOMPARE(model.rowCount(),2);
+            run(model,"query");
+        }
+        run(model,"inspect",record(1));chooseDining();restoreSelection(false);
+        QCOMPARE(split().value("categoryId"),dining);
+        QVERIFY(QMetaObject::invokeMethod(root,"restoreImportedValues"));
+        QVERIFY(QMetaObject::invokeMethod(root,"saveEditor"));wait(model,false);
+        QVERIFY(model.error().contains("Choose a category"));QVERIFY(root->property("dirty").toBool());
+        QCOMPARE(split().value("categoryId"),dining);
+        QVERIFY(QMetaObject::invokeMethod(root,"openCategoryPicker",Q_ARG(QVariant,0)));
+        QVERIFY(click(root,"chooseUncategorized"));wait(model);
+        QVERIFY(split().value("categoryId").toString().isEmpty());QVERIFY(split().value("category").toString().isEmpty());
+        QVERIFY(selected(model).value("source").toString().contains("Lfood"));
+    }
     void correctImportedTransfer() {
         QTemporaryDir dir;ImportModel model(storage::document_gateway());QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("workflow",&model);engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));
@@ -217,7 +280,7 @@ private slots:
         if(state.value("rulesSupported").toBool()){
             QVariantMap rule{{"id",model.newIdentity()},{"enabled",true},{"label","Test rule"},{"scope","transaction"},
                              {"input","payee"},{"expression","^Two$"},{"categoryId",category.value("id")}};
-            run(model,"rules_save",{{"rules",QVariantList{rule}},{"rule",rule.value("id")},{"apply",true},{"allAccounts",true}});
+            run(model,"rules_save",{{"revision",model.state().value("ruleRevision")},{"rules",QVariantList{rule}},{"rule",rule.value("id")},{"apply",true},{"allAccounts",true}});
             QCOMPARE(record(1).value("category"),category.value("path"));
             QCOMPARE(record(1).value("balance"),second.value("balance"));
             QCOMPARE(changes.size(),4);

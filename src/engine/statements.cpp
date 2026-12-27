@@ -16,6 +16,7 @@ constexpr std::size_t max_header = 64 * 1024;
 struct Txn {
     std::size_t begin = 0, end = 0;
     bool attributes = false, transfer = false, image = false, orig_currency = false, unknown = false;
+    bool has_child = false, has_symbol = false, ambiguous_currency = false;
     std::string currency_sym, payee_name;
     std::map<std::string, std::vector<std::string>> fields;
 };
@@ -39,6 +40,8 @@ struct Builder {
     std::vector<std::string> stack;
     Acct* current = nullptr;
     bool in_signon = false, slice = false;
+    bool legacy = false;
+    std::size_t records = 0;
     std::string slice_currency;
     explicit Builder(Built& built): out(built) {}
     void fail(qif::Issue issue, std::size_t at, std::string refusal, bool resource = false) {
@@ -58,6 +61,21 @@ struct Builder {
     }
     [[nodiscard]] bool extra_balance(std::string_view name) const {
         return name != "LEDGERBAL" && name != "AVAILBAL" && name != "BALAMT" && name.find("BAL") != name.npos;
+    }
+    static bool transaction(std::string_view name) {
+        return name == "STMTTRN" || name == "CCSTMTTRN";
+    }
+    bool xml_aggregate(std::string_view name) const {
+        // These have meaning even without child elements. Older XML captures
+        // dispatched every empty element as a leaf.
+        return !legacy && (transaction(name) || name=="BANKTRANLIST" || name=="CURRENCY");
+    }
+    bool transaction_parent() const {
+        if(slice) return stack.empty() && !current;
+        if(!current || current->in_txn || stack.size()!=5 || stack[0]!="OFX" || stack[4]!="BANKTRANLIST") return false;
+        return current->credit
+            ? stack[1]=="CREDITCARDMSGSRSV1" && stack[2]=="CCSTMTTRNRS" && stack[3]=="CCSTMTRS"
+            : stack[1]=="BANKMSGSRSV1" && stack[2]=="STMTTRNRS" && stack[3]=="STMTRS";
     }
     void open(std::string name, std::size_t at, std::string_view attrs) {
         if(out.stop) return;
@@ -82,16 +100,24 @@ struct Builder {
             fail(qif::Issue::header, at, "Malformed OFX; no import was saved"); return;
         }
         if(name == "OFX" && !attrs.empty()) out.notes = "OFX root attributes: " + std::string(attrs);
+        if(!legacy && current && current->in_txn) {
+            current->txn.has_child = true;
+            if(name == "CURRENCY") current->txn.has_symbol = false;
+            if(name == "ORIGCURRENCY") current->txn.orig_currency = true;
+        }
         if(name == "STMTTRNRS" || name == "CCSTMTTRNRS") {
+            if(!legacy && current) { fail(qif::Issue::header, at, "Malformed OFX; no import was saved"); return; }
             if(out.accounts.size() == 1000) { fail(qif::Issue::resource_limit, at, "Import resource limit exceeded", true); return; }
             out.accounts.push_back({}); current = &out.accounts.back(); current->credit = name == "CCSTMTTRNRS"; current->begin = at;
         }
-        if(name == "STMTTRN" || name == "CCSTMTTRN") {
+        if(transaction(name)) {
+            if(!legacy && !transaction_parent()) { fail(qif::Issue::header, at, "Malformed OFX; no import was saved"); return; }
             if(!current && slice) {
                 out.accounts.push_back({}); current = &out.accounts.back(); current->currency = slice_currency; current->status = "0"; current->acct_id = "occurrence";
             }
             if(!current) { fail(qif::Issue::header, at, "Malformed OFX; no import was saved"); return; }
-            if(current->txns.size() == qif::max_records) { fail(qif::Issue::resource_limit, at, "Import resource limit exceeded", true); return; }
+            if((legacy ? current->txns.size() : records) == qif::max_records) { fail(qif::Issue::resource_limit, at, "Import resource limit exceeded", true); return; }
+            ++records;
             current->in_txn = true; current->txn = Txn{}; current->txn.begin = at; current->txn.attributes = !attrs.empty();
         }
         if(current && extra_balance(name)) current->suppress_balance = true;
@@ -108,13 +134,23 @@ struct Builder {
         if(stack.empty() || stack.back() != name) { fail(qif::Issue::unterminated, end, "Malformed OFX; no import was saved"); return; }
         stack.pop_back();
         if(name == "SIGNONMSGSRSV1") in_signon = false;
-        if((name == "STMTTRN" || name == "CCSTMTTRN") && current && current->in_txn) {
+        if(!legacy && name == "CURRENCY" && current && current->in_txn && !current->txn.has_symbol)
+            current->txn.ambiguous_currency = true;
+        if(transaction(name) && current && current->in_txn) {
+            if(!legacy && !current->txn.has_child) {
+                fail(qif::Issue::header, current->txn.begin, "The statement contains an empty transaction. Get a corrected statement and try again.");
+                return;
+            }
             current->txn.end = end; current->txns.push_back(std::move(current->txn)); current->in_txn = false;
         }
         if((name == "STMTTRNRS" || name == "CCSTMTTRNRS") && current) { current->end = end; current = nullptr; }
     }
     void leaf(std::string name, std::string value, std::size_t at) {
         if(out.stop) return;
+        if(!legacy && !stack.empty() && stack.back()=="BANKTRANLIST" && name!="DTSTART" && name!="DTEND") {
+            fail(qif::Issue::header, at, "Malformed OFX; no import was saved"); return;
+        }
+        if(current && current->in_txn) current->txn.has_child = true;
         // USERKEY is credential-like. It stays in the original bytes and is not copied into fields, notes, or diagnostics.
         if(name == "USERKEY") {
             if(value.size() > qif::max_field) { fail(qif::Issue::resource_limit, at, "Import resource limit exceeded", true); return; }
@@ -149,8 +185,19 @@ struct Builder {
         if(parent == "BANKACCTTO" || parent == "CCACCTTO") { current->txn.transfer = true; return; }
         if(parent == "IMAGEDATA") { current->txn.image = true; return; }
         if(parent == "ORIGCURRENCY") { current->txn.orig_currency = true; if(name == "CURSYM") current->txn.fields["ORIGCURRENCY"].push_back(std::move(value)); return; }
-        if(parent == "CURRENCY" && name == "CURSYM") { current->txn.currency_sym = std::move(value); return; }
-        if(parent == "PAYEE" && (name == "NAME" || name == "PAYEE")) { current->txn.payee_name = std::move(value); return; }
+        if(parent == "CURRENCY" && name == "CURSYM") {
+            auto& txn = current->txn;
+            txn.has_symbol = true;
+            if(!legacy && (value.empty() || (!txn.currency_sym.empty() && txn.currency_sym != value)))
+                txn.ambiguous_currency = true;
+            else txn.currency_sym = std::move(value);
+            return;
+        }
+        if(parent == "PAYEE" && (name == "NAME" || name == "PAYEE")) {
+            if(legacy) current->txn.payee_name = std::move(value);
+            else current->txn.fields["PAYEE"].push_back(std::move(value));
+            return;
+        }
         if(parent == "STMTTRN" || parent == "CCSTMTTRN") {
             if(name == "BANKACCTTO" || name == "CCACCTTO") current->txn.transfer = true;
             current->txn.fields[std::move(name)].push_back(std::move(value));
@@ -391,7 +438,7 @@ bool parse_xml(std::string_view bytes, std::size_t pos, Builder& builder, const 
         if(closing) {
             if(empty || frames.empty() || frames.back().name != name) { builder.fail(qif::Issue::unterminated, begin, "Malformed OFX; no import was saved"); return false; }
             auto frame = std::move(frames.back()); frames.pop_back();
-            if(frame.child) {
+            if(frame.child || builder.xml_aggregate(name)) {
                 if(!trim(frame.text).empty()) { builder.fail(qif::Issue::header, begin, "Malformed OFX; no import was saved"); return false; }
                 builder.close(name, pos);
             } else { builder.pop_only(); builder.leaf(name, std::string(trim(frame.text)), frame.begin); }
@@ -400,7 +447,11 @@ bool parse_xml(std::string_view bytes, std::size_t pos, Builder& builder, const 
         if(!frames.empty()) frames.back().child = true;
         builder.open(name, begin, trim(attrs));
         if(builder.out.stop) return false;
-        if(empty) { builder.pop_only(); builder.leaf(name, {}, begin); continue; }
+        if(empty) {
+            if(builder.xml_aggregate(name)) builder.close(name, pos);
+            else { builder.pop_only(); builder.leaf(name, {}, begin); }
+            continue;
+        }
         frames.push_back(Frame{name, {}, std::string(trim(attrs)), false, begin});
     }
     if(!frames.empty() && !builder.out.stop) { builder.fail(qif::Issue::unterminated, pos, "Malformed OFX; no import was saved"); return false; }
@@ -445,18 +496,19 @@ bool known_leaf(std::string_view name) {
         name == "INV401KSOURCE" || name == "BANKACCTTO" || name == "CCACCTTO" || harmless(name);
 }
 
-qif::Record make_record(const Txn& txn, const Currency& currency, const std::string& format, const std::string& grammar, const std::string& key, bool& overflow) {
+qif::Record make_record(const Txn& txn, const Currency& currency, const std::string& format, const std::string& grammar, const std::string& key, bool legacy, bool& overflow) {
     qif::Record record; record.begin = txn.begin; record.end = txn.end; record.source_currency = currency;
     record.format = format; record.grammar = grammar; record.source_account_key = key;
     bool conflict = false, hard = txn.attributes || txn.transfer || txn.image || txn.orig_currency || txn.unknown;
-    qif::Issue hard_issue = txn.transfer ? qif::Issue::transfer : txn.currency_sym.size() ? qif::Issue::currency_mismatch : qif::Issue::financial_blocker;
+    const bool wrong_currency = txn.ambiguous_currency || (!txn.currency_sym.empty() && txn.currency_sym != currency.code());
+    qif::Issue hard_issue = legacy && !txn.currency_sym.empty() ? qif::Issue::currency_mismatch : qif::Issue::financial_blocker;
     const auto type = field(txn, "TRNTYPE", conflict); const auto posted = field(txn, "DTPOSTED", conflict);
     const auto amount_text = field(txn, "TRNAMT", conflict); const auto fit = field(txn, "FITID", conflict);
     const auto name = field(txn, "NAME", conflict); const auto payee = field(txn, "PAYEE", conflict);
     const auto memo = field(txn, "MEMO", conflict); const auto check = field(txn, "CHECKNUM", conflict); const auto ref = field(txn, "REFNUM", conflict);
     if(field(txn, "CORRECTFITID", conflict) || field(txn, "CORRECTACTION", conflict) || field(txn, "INV401KSOURCE", conflict)) hard = true;
     if(txn.transfer || (type && *type == "XFER")) { hard = true; hard_issue = qif::Issue::transfer; }
-    else if(!txn.currency_sym.empty() && txn.currency_sym != currency.code()) { hard = true; hard_issue = qif::Issue::currency_mismatch; }
+    else if(wrong_currency) { hard = true; hard_issue = qif::Issue::currency_mismatch; }
     else if(hard) hard_issue = qif::Issue::financial_blocker;
     if(!type || !known_type(*type) || *type == "HOLD") hard = true;
     if(conflict) hard = true;
@@ -473,9 +525,11 @@ qif::Record make_record(const Txn& txn, const Currency& currency, const std::str
     if(check && !check->empty()) record.reference = *check; else if(ref) record.reference = *ref;
     if(check && ref && !check->empty() && !ref->empty() && *check != *ref) hard = true;
     if(txn.orig_currency) note(record.uninterpreted, "ORIGCURRENCY", overflow);
-    if(!txn.currency_sym.empty()) note(record.uninterpreted, "CURRENCY " + txn.currency_sym, overflow);
+    if(txn.ambiguous_currency) note(record.uninterpreted, "Ambiguous CURRENCY", overflow);
+    else if(!txn.currency_sym.empty()) note(record.uninterpreted, "CURRENCY " + txn.currency_sym, overflow);
     for(const auto* extra : {"SIC", "PAYEEID", "SRVRTID", "DTUSER", "DTAVAIL", "EXTDNAME"}) if(const auto* value = field(txn, extra, conflict)) note(record.uninterpreted, std::string(extra) + " " + *value, overflow);
-    const bool foreign = txn.orig_currency || (!txn.currency_sym.empty() && txn.currency_sym != currency.code());
+    if(!legacy && conflict) hard = true;
+    const bool foreign = txn.orig_currency || wrong_currency;
     if(amount_text && !foreign) {
         try { record.original_amount = Money::parse(*amount_text, currency); }
         catch(const FinancialError&) { record.original_amount.reset(); }
@@ -498,8 +552,17 @@ qif::Record make_record(const Txn& txn, const Currency& currency, const std::str
 
 struct Parsed { Index index; std::vector<qif::Result> results; };
 
-Parsed parse_ofx(std::string_view bytes, const std::string& format, bool xml, const std::function<void()>& checkpoint, bool slice, const std::string& slice_currency) {
-    Parsed parsed; parsed.index.parser = std::string(xml ? parser_xml : parser_sgml); parsed.index.format = format;
+Parsed parse_ofx(std::string_view bytes, const std::string& format, bool xml, const std::function<void()>& checkpoint,
+                 bool slice, const std::string& slice_currency, std::string_view parser) {
+    Parsed parsed;
+    const auto current = xml ? parser_xml : parser_sgml;
+    const bool legacy = parser == (xml ? previous_parser_xml : previous_parser_sgml);
+    if(!parser.empty() && parser!=current && !legacy) {
+        parsed.index.refusal = "The stored statement format is unsupported.";
+        parsed.index.diagnostic = qif::Diagnostic{qif::Issue::header, 0}; return parsed;
+    }
+    parsed.index.parser = parser.empty() ? current : parser;
+    parsed.index.format = format;
     parsed.index.grammar = xml ? "ofx-xml" : "ofx-sgml"; parsed.index.explicit_accounts = !slice;
     if(bytes.size() > qif::max_file) {
         parsed.index.admissible = false; parsed.index.refusal = "Import resource limit exceeded";
@@ -516,7 +579,7 @@ Parsed parse_ofx(std::string_view bytes, const std::string& format, bool xml, co
         if(!header) { if(!parsed.index.diagnostic) parsed.index.diagnostic = qif::Diagnostic{qif::Issue::header, 0}; return parsed; }
         parsed.index.header = std::move(header->raw); body = header->body; parsed.index.diagnostic.reset();
     }
-    Built built; Builder builder(built); builder.slice = slice; builder.slice_currency = slice_currency;
+    Built built; Builder builder(built); builder.slice = slice; builder.slice_currency = slice_currency; builder.legacy = legacy;
     bool walked = false;
     if(xml) walked = parse_xml(bytes, body, builder, checkpoint);
     else { std::size_t pos = body; walked = parse_sgml(bytes, pos, builder, checkpoint, {}, 0); if(walked) { pos = skip_ws(bytes, pos); if(pos < bytes.size()) builder.fail(qif::Issue::header, pos, "Malformed OFX; no import was saved"); } }
@@ -571,7 +634,7 @@ Parsed parse_ofx(std::string_view bytes, const std::string& format, bool xml, co
         qif::Result result; bool overflow = false;
         for(const auto& txn : account.txns) {
             if(checkpoint) checkpoint();
-            result.records.push_back(make_record(txn, currency, format, parsed.index.grammar, key, overflow));
+            result.records.push_back(make_record(txn, currency, format, parsed.index.grammar, key, legacy, overflow));
             if(overflow) {
                 parsed.index.admissible = false; parsed.index.refusal = "Import resource limit exceeded";
                 parsed.index.diagnostic = qif::Diagnostic{qif::Issue::resource_limit, txn.begin}; parsed.index.accounts.clear(); parsed.results.clear(); return parsed;
@@ -584,6 +647,10 @@ Parsed parse_ofx(std::string_view bytes, const std::string& format, bool xml, co
 } // namespace
 
 Index inspect(std::string_view bytes, std::string_view requested, const std::function<void()>& checkpoint) {
+    return inspect_retained(bytes, requested, {}, checkpoint);
+}
+
+Index inspect_retained(std::string_view bytes, std::string_view requested, std::string_view parser, const std::function<void()>& checkpoint) {
     if(checkpoint) checkpoint();
     const auto label = normalize_label(requested);
     const bool sgml = looks_sgml(bytes), xml = !sgml && looks_xml(bytes);
@@ -595,7 +662,7 @@ Index inspect(std::string_view bytes, std::string_view requested, const std::fun
             refused.diagnostic = qif::Diagnostic{qif::Issue::header, 0}; return refused;
         }
         const auto document = qif::index_document(bytes, checkpoint);
-        Index index; index.parser = std::string(qif::parser_version); index.format = "qif"; index.grammar = "qif";
+        Index index; index.parser = parser.empty() ? qif::parser_version : parser; index.format = "qif"; index.grammar = "qif";
         index.categories = document.categories;
         index.explicit_accounts = document.explicit_accounts; index.admissible = document.admissible; index.diagnostic = document.diagnostic;
         for(const auto& account : document.accounts) index.accounts.push_back(Account{account.name, account.type, account.reported_balance, {}, {}, {}, {}, account.begin, account.end});
@@ -609,7 +676,7 @@ Index inspect(std::string_view bytes, std::string_view requested, const std::fun
         Index refused; refused.format = format; refused.refusal = "File label does not match the statement grammar; no import was saved";
         refused.diagnostic = qif::Diagnostic{qif::Issue::header, 0}; return refused;
     }
-    return parse_ofx(bytes, format, xml, checkpoint, false, {}).index;
+    return parse_ofx(bytes, format, xml, checkpoint, false, {}, parser).index;
 }
 
 qif::Result parse_mapped(std::string_view bytes, const Index& index, std::size_t account, qif::DateOrder order, const Currency& currency, const std::function<void()>& checkpoint) {
@@ -623,8 +690,8 @@ qif::Result parse_mapped(std::string_view bytes, const Index& index, std::size_t
     if(!index.admissible || !index.refusal.empty() || index.diagnostic) {
         rejected.admissible = index.admissible; rejected.diagnostic = index.diagnostic ? index.diagnostic : qif::Diagnostic{qif::Issue::header, 0}; return rejected;
     }
-    const bool xml = index.grammar == "ofx-xml" || index.parser == parser_xml;
-    auto parsed = parse_ofx(bytes, index.format.empty() ? "ofx" : index.format, xml, checkpoint, false, {});
+    const bool xml = index.grammar == "ofx-xml" || index.parser == parser_xml || index.parser == previous_parser_xml;
+    auto parsed = parse_ofx(bytes, index.format.empty() ? "ofx" : index.format, xml, checkpoint, false, {}, index.parser);
     if(!parsed.index.admissible || !parsed.index.refusal.empty() || parsed.index.diagnostic) {
         rejected.admissible = parsed.index.admissible; rejected.diagnostic = parsed.index.diagnostic; return rejected;
     }
@@ -638,9 +705,8 @@ qif::Result parse_mapped(std::string_view bytes, const Index& index, std::size_t
 qif::Result parse_occurrence(std::string_view slice, std::string_view parser, const Currency& currency, qif::DateOrder order) {
     if(parser == qif::parser_version || parser == qif::strict_parser_version || parser.empty())
         return qif::parse(slice, order, currency, {}, {}, parser!=qif::strict_parser_version);
-    const bool xml = parser == parser_xml;
-    if(parser != parser_sgml && !xml) { qif::Result bad; bad.diagnostic = qif::Diagnostic{qif::Issue::header, 0}; return bad; }
-    auto parsed = parse_ofx(slice, "ofx", xml, {}, true, currency.code());
+    const bool xml = parser == parser_xml || parser == previous_parser_xml;
+    auto parsed = parse_ofx(slice, "ofx", xml, {}, true, currency.code(), parser);
     if(!parsed.index.admissible || !parsed.index.refusal.empty() || parsed.results.size() != 1 || parsed.results[0].records.size() != 1) {
         qif::Result bad; bad.admissible = parsed.index.admissible;
         bad.diagnostic = parsed.index.diagnostic ? parsed.index.diagnostic : qif::Diagnostic{qif::Issue::header, 0}; return bad;

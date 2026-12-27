@@ -232,7 +232,7 @@ imports::DraftRow ImportStore::canonical_draft(const imports::Occurrence& id,con
         if(previous && previous->source_ordinal!=allocation.source_ordinal)fail(SQLITE_CONSTRAINT,"Source association cannot be removed or rebound");
         Statement old(impl_->db,"SELECT source_ordinal FROM draft_allocation_meta WHERE batch=?1 AND ordinal=?2 AND identity=?3 UNION ALL SELECT source_ordinal FROM entry_allocation_meta WHERE batch=?1 AND ordinal=?2 AND identity=?3");old.text(1,id.batch);old.integer(2,integer(id.ordinal));old.text(3,allocation.identity);while(old.row())if(old.null(0)!=!allocation.source_ordinal || (!old.null(0) && old.integer(0)!=integer(*allocation.source_ordinal)))fail(SQLITE_CONSTRAINT,"Allocation identity was rebound");
         const qif::SourceAllocation* original=allocation.source_ordinal?&source.source_allocation_fields[*allocation.source_ordinal]:nullptr;
-        if(check_assignment && resolve_account_name(allocation.category) &&
+        if(check_assignment && allocation.needs_name_resolution() && resolve_account_name(allocation.category) &&
            !(previous && previous->category==allocation.category) && !(original && original->category==allocation.category))
             fail(SQLITE_CONSTRAINT,"An account name is a transfer destination. Use the account transfer command rather than saving ordinary category text.");
         const auto memo_owner=settle(allocation.memo_owner,rules?allocation.memo_rule:std::optional<RuleMark>{},previous?previous->memo_owner:FieldOwnership::source,previous?previous->memo_rule:std::optional<RuleMark>{},previous && allocation.memo==previous->memo,original && allocation.memo==original->memo);
@@ -346,68 +346,7 @@ void ImportStore::verify_categories(const app::OperationContext* context) const 
 }
 
 void ImportStore::initialize_categories() {
-    const std::vector<std::string> names{
-        "Alcohol & Bars",
-        "Amazon",
-        "ATM & Cash Advance",
-        "Auto: Fuel",
-        "Auto: Insurance",
-        "Auto: Maintenance & Repairs",
-        "Auto: Other",
-        "Auto: Parking & Tolls",
-        "Child Expenses",
-        "Childcare",
-        "Clothing & Shoes",
-        "Debt & Loan Payments",
-        "Dining & Restaurants",
-        "Education",
-        "Electronics & Devices",
-        "Entertainment",
-        "Fast Food & Coffee",
-        "Fees, Interest & Bank Charges",
-        "Gifts & Donations",
-        "Groceries",
-        "Gym & Fitness",
-        "Hobbies & Recreation",
-        "Home: Furniture & Appliances",
-        "Home: HOA, Strata & Fees",
-        "Home: Household",
-        "Home: Insurance",
-        "Home: Maintenance & Repairs",
-        "Home: Mortgage",
-        "Home: Rent",
-        "Medical: Dental",
-        "Medical: Doctor & Hospital",
-        "Medical: Insurance",
-        "Medical: Other",
-        "Medical: Pharmacy",
-        "Medical: Vision",
-        "Misc Expenses",
-        "Personal Care",
-        "Pets",
-        "Professional Services",
-        "Savings & Transfers",
-        "Subscriptions & Memberships",
-        "Taxes: Income",
-        "Taxes: Property & Housing",
-        "Transport: Other",
-        "Transport: Public Transit",
-        "Transport: Rideshare & Taxi",
-        "Travel: Flights",
-        "Travel: Lodging",
-        "Travel: Other",
-        "Utils: Electricity",
-        "Utils: Gas & Heating",
-        "Utils: Internet",
-        "Utils: Phone & Mobile",
-        "Utils: TV, Streaming & Subscriptions",
-        "Utils: Water, Sewer & Garbage",
-        "Income: Business / Self-Employment",
-        "Income: Investment & Interest",
-        "Income: Other",
-        "Income: Pension & Retirement",
-        "Income: Salary & Wages"
-    };
+    const auto& names=app::starter_category_names();
     const auto starter_income=[](std::string_view name){
         return name=="Income: Business / Self-Employment"
             || name=="Income: Investment & Interest"

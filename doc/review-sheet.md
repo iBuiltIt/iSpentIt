@@ -1,6 +1,6 @@
 # Unified Review sheet
 
-Last updated: 2026-11-21
+Last updated: 2026-12-26
 
 The release rules database is version 2. Incomplete preparation is cleaned up on
 cancellation or the next open. Completed uncommitted imports remain. Accept
@@ -440,7 +440,9 @@ amounts require a resolved explicit outgoing destination, outgoing greater than
 incoming, and a difference no greater than 4% of outgoing. No payee/memo keyword
 is treated as destination evidence. Ordinary categories on either allocation,
 including unmapped imported category text, disqualify it from suggestions. Empty
-or Uncategorized/Uncategorised allocations remain eligible. Account categories
+or unbound Uncategorized/Uncategorised allocations remain eligible. A split bound
+to an ordinary category stays ineligible even if its old name now matches an
+account. Account categories
 must resolve to the other endpoint's account on both sides. Split eligibility is
 independent per allocation; acceptance rechecks the selected allocations. Exact
 case-insensitive Opening Balance and Starting Balance payee labels are excluded
@@ -510,7 +512,7 @@ The ledger command for two rows in the current account is **Merge**.
 
 - A suggested purchase keeps one transaction. **Keep this pair separate**, **None of these match**, and **Show match** stay on the bar.
 - Two selected transactions that are not that payment use the same keep-one Merge.
-- The two rows of a payment shown twice use the same join as Review's **Link**. Merge keeps the bank transaction, removes the extra entry, and connects the other account's payment. It does not ask which row to keep. A payment with more than one split is answered in Review with **Split to link**.
+- The two rows of a payment shown twice use the same join as Review's **Link**. Merge keeps the bank transaction, removes the extra entry, and connects the other account's payment. It does not ask which row to keep. With one row selected, the candidate chosen on the bar is the one shown for confirmation and submitted to Merge. With two selected, those rows determine the pair. The confirmation names the bank posting to keep and the extra entry to remove. A generated entry is identified by its originating transaction and split. If no split can be determined uniquely, choose **Split to link** in Review. Rejecting a question with several candidates rejects all its matches. The bar gives the number before the action.
 - An entry created for a transfer, selected with a transaction that is not its pair, is not offered the keep-one dialog.
 
 **Link to other account…** is offered for one selected transaction. Choose it, switch accounts, select the other transaction, and choose it again. Both transactions stay. It is not offered while two transactions in the current account are selected.

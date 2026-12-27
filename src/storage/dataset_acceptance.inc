@@ -65,7 +65,7 @@ app::AcceptanceReview ImportStore::acceptance_review(const std::set<std::int64_t
                 std::vector<std::string> missing;
                 for(const auto& allocation:item.row.draft->transaction.allocations()) {
                     if(resolved.contains({id,ordinal,allocation.identity}))continue;
-                    const auto named=transfer_name(allocation.category);
+                    const auto named=transfer_name(allocation);
                     if(!named)continue;
                     bool ambiguous=false;
                     std::optional<std::int64_t> destination;

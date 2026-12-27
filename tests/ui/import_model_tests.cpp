@@ -86,6 +86,15 @@ public:
     void open(const std::filesystem::path& p,std::optional<std::string> pw) override {inner->open(p,std::move(pw));}
     void open_controlled(const std::filesystem::path& p,std::optional<std::string> pw,const app::OperationContext& c) override {inner->open_controlled(p,std::move(pw),c);if(cancelAfterOpen)c.request();}
     void close() override {inner->close();}
+    bool unverifiedPassword=false;
+    bool password_protected() const override {return inner->password_protected();}
+    app::PasswordUpdate change_password(std::string_view current,std::string_view next,bool remove) override {
+        const auto update=inner->change_password(current,next,remove);
+        attempted=true;
+        if(unverifiedPassword && update!=app::PasswordUpdate::unchanged)
+            return remove?app::PasswordUpdate::removed_unverified:app::PasswordUpdate::changed_unverified;
+        return update;
+    }
     void backup(const std::filesystem::path& p) override {inner->backup(p);}
     void backup_controlled(const std::filesystem::path& p,const app::OperationContext& context) override {inner->backup_controlled(p,context);}
     app::ImportRepository& repository() override {return *this;}
@@ -365,6 +374,107 @@ private slots:
         run(m,"import",{{"path",fixture(dir.path(),named)},{"account",""}});
         QCOMPARE(m.state().value("accountId").toString(),"1");
         QVERIFY(m.error().isEmpty());
+    }
+    void statementNameIsOnlyASuggestion() {
+        QTemporaryDir dir;ImportModel m(storage::document_gateway());
+        QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("workflow",&m);
+        engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        run(m,"create",{{"path",dir.path()+"/doc"},{"protected",false},{"name","1234"},{"currency","CAD"}});
+        run(m,"rename_account",{{"name","Household"}});
+        const auto path=dir.filePath("statement.ofx");
+        QFile file(path);QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS>"
+                   "<STATUS><CODE>0</STATUS><CCSTMTRS><CURDEF>CAD<CCACCTFROM><ACCTID>1234</CCACCTFROM>"
+                   "<BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260115<TRNAMT>-5.00<NAME>Test"
+                   "</STMTTRN></BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>");
+        file.close();
+        run(m,"import",{{"path",path},{"account",""}});
+        QCOMPARE(m.state().value("newTransactions").toInt(),0);
+        const auto plans=m.state().value("importPlan").toList();QCOMPARE(plans.size(),1);
+        const auto plan=plans.first().toMap();
+        QCOMPARE(plan.value("suggestion").toString(),"1");
+        QCOMPARE(plan.value("identifier").toString(),"1234");
+        QCOMPARE(plan.value("type").toString(),"CREDITCARD");
+        QVERIFY(plan.value("institution").toString().isEmpty());
+        auto* dialog=engine.rootObjects().first()->findChild<QObject*>("importAccountMapping");
+        QVERIFY(dialog);QTRY_VERIFY(dialog->property("visible").toBool());
+        run(m,"cancel_import_mapping");QCOMPARE(m.state().value("newTransactions").toInt(),0);
+        run(m,"import",{{"path",path},{"account","1"}});
+        QCOMPARE(m.state().value("importPlan").toList().size(),1);
+        run(m,"map_import",{{"mappings",QVariantList{QVariantMap{{"source",0},{"account","1"},{"create",false}}}}});
+        QCOMPARE(m.state().value("balance").toString(),"-5.00");
+    }
+    void bankImportAfterArchivingLastAccount() {
+        QTemporaryDir dir;ImportModel m(storage::document_gateway());create(m,dir.filePath("doc"));
+        run(m,"archive_account");
+        QVERIFY(!m.state().value("accountSelected").toBool());
+        const auto path=QFileInfo(QString::fromUtf8(ISPENTIT_REVIEW_FIXTURE)).absoluteDir().filePath("../statements/bank-sgml.ofx");
+        run(m,"import",{{"path",path},{"account",""}});
+        QCOMPARE(m.state().value("importPlan").toList().size(),1);
+        run(m,"map_import",{{"mappings",QVariantList{QVariantMap{{"source",0},{"create",true},{"useReportedOpening",false},{"currency","CAD"},{"date","2026-01-01"}}}}});
+        QCOMPARE(m.state().value("accountId").toString(),"2");
+        QCOMPARE(m.state().value("accounts").toList().size(),1);
+        QVERIFY(m.state().value("newTransactions").toInt()>0);
+        QVERIFY(m.state().value("importPlan").toList().isEmpty());
+    }
+    void editorFollowsImportReply_data() {
+        QTest::addColumn<bool>("dateQuestion");
+        QTest::newRow("choose-account")<<false;
+        QTest::newRow("choose-date")<<true;
+    }
+    void editorFollowsImportReply() {
+        QFETCH(bool,dateQuestion);
+        QTemporaryDir dir;ImportModel m(storage::document_gateway());
+        QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("workflow",&m);
+        engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* root=engine.rootObjects().first();
+        create(m,dir.filePath("doc"));
+        run(m,"import",{{"path",fixture(dir.path(),"D2026-01-01\nT-4\nPFirst\nMOld\n^\n")}});
+        auto old=selected(m).value("draft").toMap();
+        run(m,"query",{{"filter","First"}});
+        auto* search=root->findChild<QObject*>("ledgerSearch");QVERIFY(search);search->setProperty("text","First");
+        const QByteArray date=dateQuestion?"D03/04/2026":"D2026-04-03";
+        run(m,"import",{{"path",fixture(dir.path(),date+"\nT-15\nPSecond\nMNew\nSFood\n$-9\nSBooks\n$-6\n^\n")},{"account",dateQuestion?"1":""}});
+        if(dateQuestion)run(m,"confirm_import_date",{{"profile","DMY"}});
+        else run(m,"confirm_import_destination",{{"account","1"}});
+        const auto checkEditor=[&]{
+            QCOMPARE(root->findChild<QObject*>("durablePayee")->property("text").toString(),"Second");
+            QCOMPARE(root->findChild<QObject*>("durableTotal")->property("text").toString(),"-15.00");
+            QCOMPARE(root->findChild<QObject*>("durableMemo")->property("text").toString(),"New");
+            QCOMPARE(search->property("text").toString(),QString());
+            QCOMPARE(m.state().value("filter").toString(),QString());
+            QCOMPARE(m.rowRecord(m.selectedRowIndex()).value("payee").toString(),"Second");
+        };
+        checkEditor();
+        const auto choices=m.state().value("importCategoryDecisions").toList();QCOMPARE(choices.size(),1);
+        const auto decision=choices.front().toMap();
+        auto* categories=root->findChild<QObject*>("importCategories");QVERIFY(categories);
+        QTRY_VERIFY(categories->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(categories,"close"));
+        QTRY_VERIFY(!categories->property("visible").toBool());
+        auto* draftMemo=root->findChild<QObject*>("durableMemo");
+        draftMemo->setProperty("text","Unsaved");QVERIFY(QMetaObject::invokeMethod(draftMemo,"textEdited"));
+        const QVariant issue=QVariantMap{{"issueAction","categories"},{"categorySource",decision.value("source")}};
+        QVERIFY(QMetaObject::invokeMethod(root,"openReviewIssue",Q_ARG(QVariant,issue)));
+        QTRY_VERIFY(root->findChild<QObject*>("unsavedDialog")->property("visible").toBool());
+        QVERIFY(!categories->property("visible").toBool());
+        QCOMPARE(draftMemo->property("text").toString(),"Unsaved");
+        QVERIFY(QMetaObject::invokeMethod(root->findChild<QObject*>("guardDiscard"),"clicked"));
+        QTRY_VERIFY(categories->property("visible").toBool());
+        run(m,"resolve_import_categories",{{"source",decision.value("source")},{"selected",decision.value("names")}});
+        checkEditor();
+        const auto loaded=selected(m).value("draft").toMap();
+        QCOMPARE(loaded.value("splits").toList().size(),2);
+        QVERIFY(!loaded.value("splits").toList().first().toMap().value("categoryId").toString().isEmpty());
+        run(m,"save",old,false);QVERIFY(m.error().contains("transaction changed"));
+        auto* memo=root->findChild<QObject*>("durableMemo");memo->setProperty("text","Edited memo");
+        QVERIFY(QMetaObject::invokeMethod(memo,"textEdited"));QVERIFY(QMetaObject::invokeMethod(root,"saveEditor"));
+        QTRY_VERIFY(!m.busy());QVERIFY2(m.error().isEmpty(),qPrintable(m.error()));
+        const auto saved=selected(m).value("draft").toMap();
+        QCOMPARE(saved.value("memo").toString(),"Edited memo");
+        for(const auto* field:{"payee","total","date","splits"})QCOMPARE(saved.value(field),loaded.value(field));
+        run(m,"save",loaded,false);QVERIFY(m.error().contains("transaction changed"));
+        QCOMPARE(selected(m).value("draft").toMap().value("memo").toString(),"Edited memo");
     }
     void importRoutingAndLedgerCleanup() {
         QTemporaryDir dir;ImportModel m(storage::document_gateway());create(m,dir.path()+"/document");
@@ -1296,6 +1406,59 @@ private slots:
         run(model,"redo_action",model.state().value("actionRedo").toMap());
         QCOMPARE(reviewQuestions().size(),9);
         QCOMPARE(model.state().value("balance").toString(),QString("200.00"));
+    }
+    void ledgerTransferCandidates_data() {
+        QTest::addColumn<bool>("split");
+        QTest::newRow("picked-bank-line")<<false;
+        QTest::newRow("separate-generated-splits")<<true;
+    }
+    void ledgerTransferCandidates() {
+        QFETCH(bool,split);
+        QTemporaryDir dir;ImportModel m(storage::document_gateway());QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("workflow",&m);engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
+        run(m,"create",{{"path",dir.filePath("doc")},{"protected",false},{"name","Checking"},{"currency","CAD"}});
+        run(m,"create_account",{{"id","2"},{"name","Visa"},{"currency","CAD"},{"date","2026-01-01"}});
+        const auto payment=split?"D2026-01-15\nT-100\nPPayment\nS[Visa]\n$-60\nS[Visa]\n$-40\n^\n"
+                                :"D2026-01-15\nT-40\nPPayment\nL[Visa]\n^\n";
+        run(m,"import",{{"account","1"},{"path",fixture(dir.path(),payment)}});
+        const auto deposits=split?"D2026-01-15\nT60\nPFirst\n^\nD2026-01-15\nT40\nPSecond\n^\n"
+                                 :"D2026-01-15\nT40\nPFirst\n^\nD2026-01-16\nT40\nPSecond\n^\n";
+        run(m,"import",{{"account","2"},{"path",fixture(dir.path(),deposits)}});
+        const auto bank=selected(m).value("batch").toString();
+        const auto doubles=m.state().value("transferDoubles").toMap();
+        QCOMPARE(doubles.size(),split?4:3);
+        const auto peers=[&](int ordinal){return doubles.value(bank+":"+QString::number(ordinal)).toMap().value("peers").toList();};
+        QCOMPARE(peers(0).size(),1);QCOMPARE(peers(1).size(),1);
+        const auto first=peers(0).first().toMap(),second=peers(1).first().toMap();
+        QCOMPARE(first.value("batch")!=second.value("batch"),split);
+        QCOMPARE(second.value("createdAmount").toString(),"40.00 CAD");
+        if(split)QCOMPARE(first.value("createdAmount").toString(),"60.00 CAD");
+        const auto extra=second.value("batch").toString();
+        run(m,"select",{{"row",m.occurrenceIndex(extra,0)}});
+        if(!split){
+            auto* picker=visualItem(window->contentItem(),"ledgerSamePaymentCandidates");QVERIFY(picker);
+            const auto candidates=doubles.value(extra+":0").toMap().value("peers").toList();
+            QCOMPARE(candidates.size(),2);
+            const int choice=candidates.first().toMap().value("ordinal").toInt()==1?0:1;
+            QVERIFY(QMetaObject::invokeMethod(picker,"activated",Q_ARG(int,choice)));
+            auto* reject=visualItem(window->contentItem(),"ledgerSamePaymentNo");QVERIFY(reject);
+            QTRY_COMPARE(reject->property("text").toString(),"Reject all 2 matches");
+        }
+        auto* merge=visualItem(window->contentItem(),"ledgerSamePaymentMerge");QVERIFY(merge);
+        QTRY_VERIFY(merge->isEnabled());QVERIFY(QMetaObject::invokeMethod(merge,"clicked"));
+        auto* dialog=window->findChild<QObject*>("ledgerTransferMerge");QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        const auto pending=window->property("pendingTransferMerge");
+        const auto pair=pending.metaType()==QMetaType::fromType<QJSValue>()?pending.value<QJSValue>().toVariant().toMap():pending.toMap();
+        QCOMPARE(pair.value("bankPayee").toString(),"Second");
+        QCOMPARE(pair.value("createdAmount").toString(),"40.00 CAD");
+        QVERIFY(QMetaObject::invokeMethod(window->findChild<QObject*>("confirmLedgerTransferMerge"),"clicked"));
+        QTRY_VERIFY(!m.busy());QVERIFY2(m.error().isEmpty(),qPrintable(m.error()));
+        QCOMPARE(m.occurrenceIndex(extra,0),-1);
+        QVERIFY(m.state().value("linkedRows").toMap().contains(bank+":1"));
+        QVERIFY(!m.state().value("linkedRows").toMap().contains(bank+":0"));
+        if(split)QVERIFY(m.occurrenceIndex(first.value("batch").toString(),0)>=0);
     }
     void ledgerSamePayment() {
         QTemporaryDir dir;ImportModel m(storage::document_gateway());QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("workflow",&m);engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));QVERIFY(!engine.rootObjects().isEmpty());auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);
@@ -3258,11 +3421,16 @@ private slots:
         run(m,"close");QTRY_VERIFY(m.state().value("unlockRequired").toBool());
         QVERIFY(click("newDataset"));QTRY_VERIFY(!m.busy());find("datasetPath")->setProperty("text",path);find("passwordProtection")->setProperty("checked",false);
         QFile file(path);QVERIFY(file.open(QIODevice::ReadOnly));const auto before=file.readAll();file.close();
-        QVERIFY(click("createDataset"));QTRY_VERIFY(!m.busy());QVERIFY(m.state().value("overwriteRequired").toBool());
+        QVERIFY(click("createDataset"));QTRY_VERIFY(!m.busy());
+        QVERIFY(!m.state().value("active").toBool());QVERIFY(m.error().contains("different filename"));
         QVERIFY(file.open(QIODevice::ReadOnly));QCOMPARE(file.readAll(),before);file.close();
-        QVERIFY(QMetaObject::invokeMethod(find("overwriteDatasetDialog"),"reject"));
-        QVERIFY(file.open(QIODevice::ReadOnly));QCOMPARE(file.readAll(),before);file.close();
-        QVERIFY(click("createDataset"));QTRY_VERIFY(!m.busy());QVERIFY(click("confirmOverwriteDataset"));QTRY_VERIFY(!m.busy());
+        const auto fresh=dir.path()+"/other/public.ispentit";
+        find("datasetPath")->setProperty("text",fresh);
+        find("initialAccountName")->setProperty("text","aMaZoN");
+        QVERIFY(click("createDataset"));QTRY_VERIFY(!m.busy());
+        QVERIFY(m.error().contains("Use default categories"));QVERIFY(!QFile::exists(dir.path()+"/other"));
+        find("initialAccountName")->setProperty("text","iSpentIt");
+        QVERIFY(click("createDataset"));QTRY_VERIFY(!m.busy());
         QVERIFY2(m.state().value("active").toBool(),qPrintable(m.error()));QCOMPARE(m.state().value("name").toString(),QString("iSpentIt"));
         run(m,"close");QTRY_VERIFY(m.state().value("canOpen").toBool());QVERIFY(!m.state().value("unlockRequired").toBool());
         QVERIFY(!m.state().value("active").toBool());QVERIFY(click("openPublicDataset"));QTRY_VERIFY(!m.busy());QVERIFY(m.state().value("active").toBool());
@@ -5042,6 +5210,40 @@ private slots:
         }
         auto* scroll=root->findChild<QQuickItem*>("ledgerScroll");QVERIFY(scroll);
         QTRY_VERIFY(scroll->property("contentWidth").toDouble()>=1080);
+    }
+    void passwordRecovery() {
+        for(bool remove:{false,true})for(bool refreshFails:{false,true}) {
+            QTemporaryDir dir;const auto path=dir.filePath("synthetic.ispentit");
+            auto gateway=std::make_unique<OutcomeGateway>();auto* seam=gateway.get();ImportModel m(std::move(gateway));
+            run(m,"create",{{"path",path},{"protected",true},{"password","first"},{"confirmation","first"},{"name","Synthetic"},{"currency","CAD"}});
+            QQmlApplicationEngine engine;
+            if(refreshFails) {
+                engine.rootContext()->setContextProperty("workflow",&m);
+                engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));
+                QVERIFY(!engine.rootObjects().isEmpty());
+                QVERIFY(engine.rootObjects().first()->setProperty("settingUp",true));
+            }
+            seam->unverifiedPassword=true;seam->failAccountRefresh=refreshFails;
+            const QString next=remove?"":"second";
+            run(m,"change_password",{{"current","first"},{"password",next},{"confirmation",next},{"remove",remove}},false);
+            QCOMPARE(m.state().value("active").toBool(),!refreshFails);
+            QVERIFY2(m.error().contains("verify"),qPrintable(m.error()));
+            QCOMPARE(m.error().contains("without a password"),remove);
+            QCOMPARE(m.error().contains("before sharing or copying"),remove);
+            QCOMPARE(m.error().contains("new password"),!remove);
+            if(refreshFails) {
+                auto* root=engine.rootObjects().first();
+                auto* open=root->findChild<QObject*>(remove?"openPublicDataset":"openProtectedDataset");
+                QVERIFY(open);QTRY_VERIFY(open->property("visible").toBool());
+                QCOMPARE(root->findChild<QObject*>("welcomeError")->property("text").toString(),m.error());
+                QCOMPARE(root->findChild<QObject*>("datasetPath")->property("text").toString(),path);
+            }
+            seam->failAccountRefresh=false;
+            if(!refreshFails)run(m,"close");
+            run(m,remove?"open":"unlock",{{"path",path},{"password",next}});
+            QCOMPARE(m.state().value("passwordProtected").toBool(),!remove);
+            run(m,"close");
+        }
     }
     void passwordChange() {
         QTemporaryDir dir;ImportModel m(storage::document_gateway());

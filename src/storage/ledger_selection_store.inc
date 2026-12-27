@@ -102,7 +102,7 @@ ImportStore::DeletionPlan ImportStore::plan_deletion(const app::LedgerSelectionE
             detail.imported=row.source.format!="manual";
             if(allocation.source_ordinal){
                 const auto& original=row.source.source_allocation_fields.at(*allocation.source_ordinal).category;
-                if(transfer_name(original))detail.category=original;
+                if(source_transfer_name(original))detail.category=original;
             }
             retain_label=!detail.category.empty();
             if(!request.delete_counterparts){
@@ -296,12 +296,9 @@ app::ReviewReceipt ImportStore::edit_transactions(std::string_view operation,con
             for(auto& a:allocations){
                 const auto old=std::find_if(before.transaction.allocations().begin(),before.transaction.allocations().end(),[&](const auto& v){return v.source_ordinal==a.source_ordinal && a.source_ordinal.has_value();});
                 if(old==before.transaction.allocations().end())fail(SQLITE_CONSTRAINT,"An original split was removed. Restore this transaction individually.");
-                a.identity=old->identity;a.category_owner=FieldOwnership::manual;a.category_rule.reset();a.category_binding.reset();a.memo_owner=FieldOwnership::source;a.memo_rule.reset();
-                if(!a.category.empty() && !qif::transfer_destination(a.category) && !resolve_account_name(a.category)){
-                    const auto found=std::find_if(catalog.categories.begin(),catalog.categories.end(),[&](const auto& c){return !c.deleted && !c.archived && app::category_name_matches(c.name,a.category);});
-                    if(found==catalog.categories.end())fail(SQLITE_CONSTRAINT,"An imported category is unavailable. Restore this transaction individually and choose a category.");
-                    a.category=found->name;a.category_binding=CategoryBinding{found->identity,catalog.revision};
-                }
+                a.identity=old->identity;a.memo_owner=FieldOwnership::source;a.memo_rule.reset();
+                if(!restore_imported_category(a,catalog))
+                    fail(SQLITE_CONSTRAINT,"An imported category is unavailable or names an account. Restore this transaction in its editor and choose a category.");
             }
             draft={source.date,source.payee,source.memo,Transaction::repaired_import(source.original_amount,*source.original_amount,std::move(allocations)),FieldOwnership::source,FieldOwnership::source};
             draft.manual_split_amounts=before.manual_split_amounts;draft.remainder_allocation=before.remainder_allocation;

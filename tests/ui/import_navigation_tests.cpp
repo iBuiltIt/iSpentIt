@@ -585,8 +585,9 @@ private slots:
             run(model,"create",{{"path",dir.filePath("other")},{"protected",false},{"name","Other"},{"currency","CAD"}});checkSort(model,0,true);run(model,"close");
             run(model,"open",{{"path",path}});run(model,"select_account",{{"id","2"}});checkSort(model,4,true);
             run(model,"close");
-            // Replacing a file is a new set of accounts, not an old preference.
-            run(model,"create",{{"path",path},{"overwrite",true},{"protected",false},{"name","Replacement"},{"currency","CAD"}});checkSort(model,0,true);run(model,"close");
+            // Reusing a vacated filename must not restore the other file's preferences.
+            QVERIFY(QFile::rename(path,dir.filePath("moved")));
+            run(model,"create",{{"path",path},{"protected",false},{"name","Replacement"},{"currency","CAD"}});checkSort(model,0,true);run(model,"close");
         }
     }
     void ledgerSearchShortcuts() {

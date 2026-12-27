@@ -179,7 +179,9 @@ if(ISPENTIT_IMPORT_UI)
     qt_add_resources(ispentit_import_ui_tests "import_test_ui" PREFIX "/ispentit" FILES ImportMain.qml about/AboutWindow.qml ClearableSearchField.qml NavigableTextField.qml CategoryCompletion.qml Theme.qml CalendarPicker.qml ReportsWorkspace.qml ReportChart.qml ReportPdfDialog.qml)
     ispentit_compiler_options(ispentit_import_ui_tests)
     add_test(NAME import.ui COMMAND ispentit_import_ui_tests)
-    set_tests_properties(import.ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
+    # The combined import walkthroughs can take over five minutes on macOS.
+    # Individual QtTest waits still enforce their own deadlines.
+    set_tests_properties(import.ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 360)
     qt_add_executable(ispentit_import_navigation_tests ../../tests/ui/import_navigation_tests.cpp)
     target_link_libraries(ispentit_import_navigation_tests PRIVATE ispentit_import_model ispentit_test_import_store Qt6::Quick Qt6::QuickControls2 Qt6::Test)
     qt_add_resources(ispentit_import_navigation_tests "navigation_ui" PREFIX "/ispentit" FILES ImportMain.qml about/AboutWindow.qml ClearableSearchField.qml NavigableTextField.qml CategoryCompletion.qml Theme.qml CalendarPicker.qml ReportsWorkspace.qml ReportChart.qml ReportPdfDialog.qml)

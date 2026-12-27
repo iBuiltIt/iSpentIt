@@ -42,6 +42,39 @@ int main(){try{
     const auto all=ledger_view(account,rows,"",0,false);
     for(int column=0;column<6;++column){LedgerSearch query("period:may-june food",2026);auto view=search_ledger(account,rows,query,column,true);check(view.order.size()==1 && view.withdrawals.units()==-1000 && view.deposits.units()==0 && view.balances==all.balances && view.ending==all.ending);}
     LedgerSearch source("QIF: original",2026);auto view=search_ledger(account,rows,source,0,false,[](const imports::Occurrence& id)->std::optional<std::string_view>{if(id.ordinal==0)return "POriginal\n^\n";return {};});check(view.order.size()==1 && view.withdrawals.units()==-1000);
+    {
+        const AmountFormat european{true,"dot-comma"};
+        auto formattedRows=rows;
+        formattedRows[0].draft.transaction=Transaction::imported(Money(-132456,cad),
+            {{"Food","",Money(-123456,cad)},{"Travel","",Money(-9000,cad)}});
+        const auto count=[&](const char* term,const AmountFormat& format){
+            LedgerSearch query(term,2026);
+            return search_ledger(account,formattedRows,query,0,false,{},{},format).order.size();
+        };
+        check(count("1.234,56",european)==1); // split
+        check(count("1234.56",european)==1);
+        check(count("1.324,56",european)==1); // transaction
+        check(count("1.224,56",european)==1); // balance after the opening
+        check(count("1.234,56",{false,"dot-comma"})==0);
+        check(count("1234.56",{false,"dot-comma"})==1);
+        LedgerSearch query("source: 1.234,56",2026);
+        check(search_ledger(account,formattedRows,query,0,false,{}, {},european).order.empty());
+    }
+    {
+        // Separate account totals need not fit in a single running balance.
+        auto large=rows;
+        const Money amount(INT64_MAX,cad);
+        for(auto& row:large)row.draft.transaction=Transaction::imported(amount,{{"Food","",amount}});
+        const auto report=[](const imports::Occurrence& id){
+            return ReportSearchFields{id.ordinal?"Savings":"Cash","-1.234,56","-1234.56"};
+        };
+        for(auto term:{"","Cash","-1.234,56","-1234.56","Opening"}){
+            LedgerSearch query(term,2026);
+            auto view=search_ledger(account,large,query,0,false,{},{},{true,"dot-comma"},report);
+            check(view.rows.size()==2);
+            check(view.order.size()==(term==std::string_view("Opening")?0u:term==std::string_view("Cash")?1u:2u));
+        }
+    }
     rejects([&]{LedgerSearch tooLong(std::string(4097,'x'),2026);});
     std::cout<<"Search grammar, boundaries, source scope, cancellation and reconciliation passed\n";
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

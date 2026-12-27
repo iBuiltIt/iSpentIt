@@ -471,7 +471,7 @@ AND NOT EXISTS(SELECT 1 FROM review_undos u WHERE u.answer=a.id)
                    row.decision.disposition!=imports::Disposition::include || pending_removed(impl_->db,endpoint.entry) ||
                    transaction_accepted(endpoint.entry) || row.draft->date!=side->date ||
                    std::none_of(row.draft->transaction.allocations().begin(),row.draft->transaction.allocations().end(),[&](const auto& part){
-                       return part.identity==endpoint.allocation && part.amount==side->amount && review_link_category(part.category,other);
+                       return part.identity==endpoint.allocation && part.amount==side->amount && review_link_category(part,other);
                    }))fail(SQLITE_CONSTRAINT,"A transaction in the previous transfer changed. Undo that change before undoing this import.");
             }
         }

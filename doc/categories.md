@@ -10,6 +10,12 @@ Accounts appear in the category editor as read-only rows. Account names and
 confirmed aliases share this namespace and identify transfers, including
 unbracketed QIF split names. Use account commands to change an account.
 
+For each split, a live transfer link takes precedence. Otherwise a stored
+category identity keeps its current category name, including after a rename.
+Reports, QIF export, Review and acceptance consult account names and aliases
+only for unbound splits. Reusing a category’s former name for an account
+cannot turn a New or accepted expense into a transfer.
+
 ## Income
 
 Categories has an Income checkbox. A category the person adds, and a

@@ -167,9 +167,9 @@ int main(int argc,char** argv) {
                 require(model.state().value("balance")==balance && model.rowCount()==rows,"Payee edit changed money or membership");
                 QVariantMap rule{{"id",model.newIdentity()},{"enabled",true},{"label","Synthetic restaurant"},{"scope","transaction"},{"input","payee"},{"expression",QString("^Merchant %1$").arg(accepted)},{"categoryId",category}};
                 definitions.push_back(rule);
-                command(accepted?"accepted_rule_save":"pending_rule_save","rules_save",{{"rules",definitions}});
+                command(accepted?"accepted_rule_save":"pending_rule_save","rules_save",{{"revision",model.state().value("ruleRevision")},{"rules",definitions}});
                 rule["label"]="Apply synthetic restaurant";definitions.back()=rule;
-                command(accepted?"accepted_rule_apply":"pending_rule_apply","rules_save",{{"rules",definitions},{"rule",rule.value("id")},{"apply",true},{"allAccounts",true}});
+                command(accepted?"accepted_rule_apply":"pending_rule_apply","rules_save",{{"revision",model.state().value("ruleRevision")},{"rules",definitions},{"rule",rule.value("id")},{"apply",true},{"allAccounts",true}});
                 require(model.state().value("balance")==balance && model.rowCount()==rows,"Rule changed money or membership");
             }
             command("edit_close","close");command("edit_reopen","unlock",{{"path",path},{"password","synthetic-benchmark-password"}});

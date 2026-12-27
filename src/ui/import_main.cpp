@@ -214,7 +214,6 @@ int main(int argc,char** argv) {
             args.insert("protected",false);
             args.insert("password","");
             args.insert("confirmation","");
-            args.insert("overwrite",false);
             args.insert("dateFormat","YYYY-MM-DD");
             args.insert("defaultCategories",true);
             model.command("create",args);

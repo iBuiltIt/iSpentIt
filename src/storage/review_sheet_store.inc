@@ -98,7 +98,8 @@ bool same_link_inputs(const imports::DraftRow& a,const imports::DraftRow& b) {
     const auto& aa=a.transaction.allocations();const auto& bb=b.transaction.allocations();
     if(aa.size()!=bb.size())return false;
     for(std::size_t i=0;i<aa.size();++i)
-        if(aa[i].identity!=bb[i].identity || aa[i].amount!=bb[i].amount || aa[i].category!=bb[i].category)return false;
+        if(aa[i].identity!=bb[i].identity || aa[i].amount!=bb[i].amount || aa[i].category!=bb[i].category ||
+           aa[i].category_binding!=bb[i].category_binding)return false;
     return true;
 }
 
@@ -106,9 +107,10 @@ bool uncategorized_for_review(std::string_view category) {
     return category.empty() || app::account_name_matches(category,"Uncategorized") || app::account_name_matches(category,"Uncategorised");
 }
 }
-bool ImportStore::review_link_category(std::string_view category,std::int64_t counterpart_account) const {
-    if(const auto name=transfer_name(category))return resolve_account_name(*name)==counterpart_account;
-    return uncategorized_for_review(category);
+bool ImportStore::review_link_category(const Allocation& part,std::int64_t counterpart_account) const {
+    if(part.category_binding)return false;
+    if(const auto name=transfer_name(part))return resolve_account_name(*name)==counterpart_account;
+    return uncategorized_for_review(part.category);
 }
 void ImportStore::generate_explicit_transfers(app::OperationContext* context) {
     diag::Span phaseSpan(diag::Code::import_generate_transfers);
@@ -133,7 +135,7 @@ void ImportStore::generate_explicit_transfers(app::OperationContext* context) {
             const auto row=load_row(id,false);
             if(!row.draft || row.excluded_by_clear || row.matched_generated || row.review_stale || row.decision.disposition!=imports::Disposition::include)continue;
             for(const auto& part:row.draft->transaction.allocations()){
-                const auto name=transfer_name(part.category);
+                const auto name=transfer_name(part);
                 if(!name || part.amount.units()==0 || part.amount.units()==INT64_MIN || resolved.contains({batch_id,ordinal,part.identity}))continue;
                 const auto target=resolve_account_name(*name);
                 if(!target || *target==impl_->selected_account)continue;
@@ -560,12 +562,14 @@ app::ReviewSheet ImportStore::build_review_sheet(const std::vector<app::LinkExcl
     // Category labels and account aliases are fixed for this read. Resolve
     // each label and counterpart once while the current row images are alive.
     std::map<std::pair<std::string_view,std::int64_t>,bool> category_eligibility;
-    const auto allows_account=[&](std::string_view category,std::int64_t counterpart){
+    const auto allows_account=[&](const Allocation& part,std::int64_t counterpart){
+        if(part.category_binding)return false;
+        const std::string_view category=part.category;
         if(category.empty())return true;
         const auto key=std::pair{category,counterpart};
         const auto found=category_eligibility.find(key);
         if(found!=category_eligibility.end())return found->second;
-        const bool eligible=review_link_category(category,counterpart);
+        const bool eligible=review_link_category(part,counterpart);
         if(category_eligibility.size()<4096)category_eligibility.emplace(key,eligible);
         return eligible;
     };
@@ -580,9 +584,9 @@ app::ReviewSheet ImportStore::build_review_sheet(const std::vector<app::LinkExcl
             bool eligible=false,difference=false;
             for(const auto& a:left.draft.transaction.allocations())for(const auto& b:right.draft.transaction.allocations()){
                 if(origin.occupied_allocations.contains(a.identity) || candidate->occupied_allocations.contains(b.identity) ||
-                   !allows_account(a.category,right.account) || !allows_account(b.category,left.account))continue;
+                   !allows_account(a,right.account) || !allows_account(b,left.account))continue;
                 const auto& outgoing=a.amount.units()<0?a:b;const auto target=a.amount.units()<0?right.account:left.account;
-                const auto name=transfer_name(outgoing.category);const auto destination=name?resolve_account_name(*name):std::optional<std::int64_t>{};
+                const auto name=transfer_name(outgoing);const auto destination=name?resolve_account_name(*name):std::optional<std::int64_t>{};
                 if(destination && *destination!=target)continue;
                 if(imports::link_amount_candidate(a.amount,b.amount,destination==target)){
                     eligible=true;difference|=a.amount.units()==INT64_MIN || b.amount.units()==INT64_MIN || a.amount.units()!=-b.amount.units();
@@ -650,7 +654,7 @@ ORDER BY answer.sequence DESC
             if(repair_origins.contains(other))candidate.note+=". "+repair_origins.at(other);
             std::size_t exact_pairs=0;
             for(const auto& a:left.draft.transaction.allocations())for(const auto& b:right.draft.transaction.allocations()){
-                if(occupied_parts(occupied,id).contains(a.identity) || occupied_parts(occupied,other).contains(b.identity) || !review_link_category(a.category,right.account) || !review_link_category(b.category,left.account))continue;
+                if(occupied_parts(occupied,id).contains(a.identity) || occupied_parts(occupied,other).contains(b.identity) || !review_link_category(a,right.account) || !review_link_category(b,left.account))continue;
                 if(a.amount.units()==INT64_MIN || b.amount.units()==INT64_MIN || a.amount.units()!=-b.amount.units() || !imports::link_amount_candidate(a.amount,b.amount,false))continue;
                 ++exact_pairs;
                 candidate.suggested_left_allocation=a.identity;
@@ -878,12 +882,12 @@ std::optional<std::pair<std::string,std::string>> ImportStore::automatic_link_al
     }
     std::optional<std::pair<std::string,std::string>> match;
     for(const auto& a:left.draft.transaction.allocations())for(const auto& b:right.draft.transaction.allocations()){
-        if(occupied.contains({left.identity,a.identity}) || occupied.contains({right.identity,b.identity}) || !review_link_category(a.category,right.account) || !review_link_category(b.category,left.account))continue;
+        if(occupied.contains({left.identity,a.identity}) || occupied.contains({right.identity,b.identity}) || !review_link_category(a,right.account) || !review_link_category(b,left.account))continue;
         if(!unique){
             // A remaining manual-choice candidate is still a competitor, even
             // when an explicit destination permits an amount difference.
             const auto& outgoing=a.amount.units()<0?a:b;const auto target=a.amount.units()<0?right.account:left.account;
-            const auto name=transfer_name(outgoing.category);
+            const auto name=transfer_name(outgoing);
             if(imports::link_amount_candidate(a.amount,b.amount,name && resolve_account_name(*name)==target))return std::pair{a.identity,b.identity};
             continue;
         }
@@ -1068,10 +1072,10 @@ GROUP BY b.account_id
         const auto& parts=row.draft.transaction.allocations();
         const auto part=std::find_if(parts.begin(),parts.end(),[&](const auto& p){return p.identity==endpoint.allocation;});
         if(part==parts.end() || occupied_parts(impl_->link_occupied,endpoint.entry).contains(endpoint.allocation) ||
-           !review_link_category(part->category,other.account))return false;
+           !review_link_category(*part,other.account))return false;
         return std::any_of(other.draft.transaction.allocations().begin(),other.draft.transaction.allocations().end(),[&](const auto& p){
-            if(occupied_parts(impl_->link_occupied,other.identity).contains(p.identity) || !review_link_category(p.category,row.account))return false;
-            const auto name=transfer_name(part->amount.units()<0?part->category:p.category);
+            if(occupied_parts(impl_->link_occupied,other.identity).contains(p.identity) || !review_link_category(p,row.account))return false;
+            const auto name=transfer_name(part->amount.units()<0?*part:p);
             const auto account=part->amount.units()<0?other.account:row.account;
             return imports::link_amount_candidate(part->amount,p.amount,name && resolve_account_name(*name)==account);
         });
@@ -1377,8 +1381,8 @@ app::ReviewReceipt ImportStore::write_review_answer(std::string_view operation,c
             auto a=allocation(left,answer.left_allocation),b=allocation(right,answer.right_allocation);
             if(a.amount.currency()!=b.amount.currency() || a.amount.units()==0 || b.amount.units()==0 || (a.amount.units()<0)==(b.amount.units()<0))fail(SQLITE_CONSTRAINT,"Choose opposite amounts in the same currency");
             const auto& outgoing=a.amount.units()<0?a:b;const auto destination_account=a.amount.units()<0?right.account:left.account;
-            const auto destination_name=transfer_name(outgoing.category);
-            if(review_opening_balance(left.draft) || review_opening_balance(right.draft) || !review_link_category(a.category,right.account) || !review_link_category(b.category,left.account) || imports::posting_distance(left.draft.date,right.draft.date)>7 || !imports::link_amount_candidate(a.amount,b.amount,destination_name && resolve_account_name(*destination_name)==destination_account))fail(SQLITE_CONSTRAINT,"These allocations do not meet this suggestion's matching policy; use explicit manual Link instead");
+            const auto destination_name=transfer_name(outgoing);
+            if(review_opening_balance(left.draft) || review_opening_balance(right.draft) || !review_link_category(a,right.account) || !review_link_category(b,left.account) || imports::posting_distance(left.draft.date,right.draft.date)>7 || !imports::link_amount_candidate(a.amount,b.amount,destination_name && resolve_account_name(*destination_name)==destination_account))fail(SQLITE_CONSTRAINT,"These allocations do not meet this suggestion's matching policy; use explicit manual Link instead");
             const auto magnitude=[](std::int64_t n)->std::uint64_t{return n<0?std::uint64_t(-(n+1))+1:std::uint64_t(n);};
             if(magnitude(a.amount.units())!=magnitude(b.amount.units())){
                 if(!answer.split_difference)fail(SQLITE_CONSTRAINT,"Confirm how to categorise the difference");

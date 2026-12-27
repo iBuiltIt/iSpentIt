@@ -406,6 +406,11 @@ saved actions newest first across all accounts, with their existing transaction
 and field-change details. The available Redo actions are listed separately,
 next action first. There is no account filter or selective branch Undo.
 
+Opening Change history from report transactions finishes leaving the
+drill-down before reading the stack. Only a successful read can show
+that no applied changes remain. A failed read offers a retry by choosing
+Change history again.
+
 Only the newest applied action offers Undo. Edit → Undo and Cmd+Z / Ctrl+Z
 perform that same operation. Edit → Redo and the platform Redo shortcut replay
 the next undone action. Native text editing keeps its own Undo/Redo. Ordinary

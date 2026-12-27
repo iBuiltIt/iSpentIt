@@ -41,7 +41,7 @@ requested filename. An additional file-identity lock uses the volume/device and
 file identifier, preventing an existing file from bypassing the session lock
 through a rename, alternate parent path or case/Unicode alias. Creation obtains
 the reservation before exclusive creation and binds the new identity before
-opening SQLCipher. Overwrite locks the existing identity before truncating it.
+opening SQLCipher. Creation refuses occupied paths and existing recovery files.
 Identity is checked again before and after opening the database. Dataset
 symlinks and multiply linked files remain rejected.
 

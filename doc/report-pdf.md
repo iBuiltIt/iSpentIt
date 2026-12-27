@@ -52,6 +52,8 @@ side by side. Large bar charts split into complete category blocks, preserving
 the currency-wide scale and category numbering. Grouped bars retain period
 order and show a period key. Pie charts use the report's category colours;
 negative periods show the same reason for withholding a pie as the report.
+Each slice spans consecutive rounded cumulative angles. The angles cover one
+turn without reversing the last slice even for thousands of categories.
 Tables include category colour keys. Text and shapes are drawn as PDF text and
 vectors. Unicode font fallback uses the installed Qt/platform fonts.
 

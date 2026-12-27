@@ -695,7 +695,7 @@ private slots:
             {"id",s.model.newIdentity()},{"enabled",true},{"label",QString("Synthetic rule %1").arg(i)},
             {"scope","transaction"},{"input","payee"},{"expression",QString("^Synthetic %1$").arg(i)},
             {"payeeTemplate","Synthetic result"},{"categoryId",s.model.state().value("categories").toList().front().toMap().value("id")}});
-        run(s.model,"rules_save",{{"rules",definitions}});
+        run(s.model,"rules_save",{{"revision",s.model.state().value("ruleRevision")},{"rules",definitions}});
         QVERIFY(click(s.root,"rulesNavigation"));wait(s.model);
         QVERIFY(click(s.root,"newRule"));QTest::qWait(100);
         QCOMPARE(s.root->property("ruleIndex").toInt(),25);
@@ -720,7 +720,7 @@ private slots:
         for(int i=1;i<=146;++i)definitions.push_back(QVariantMap{
             {"id",s.model.newIdentity()},{"enabled",i!=2},{"label",QString("Shop %1").arg(i)},
             {"scope","transaction"},{"input","payee"},{"expression",i==3?"^Market":"^Other"},{"categoryId",category}});
-        run(s.model,"rules_save",{{"rules",definitions}});
+        run(s.model,"rules_save",{{"revision",s.model.state().value("ruleRevision")},{"rules",definitions}});
         QVERIFY(click(s.root,"rulesNavigation"));wait(s.model);
         transactionRule(s.root,"Market groceries","^Market$","Groceries");
         QCOMPARE(object(s.root,"rulesHeading")->property("text").toString(),"Rules (147)");
@@ -810,7 +810,7 @@ private slots:
             {"id",s.model.newIdentity()},{"enabled",true},{"label",QString("Synthetic rule %1").arg(i)},
             {"scope","transaction"},{"input","payee"},{"expression",QString("^Synthetic %1$").arg(i)},
             {"categoryId",categoryId}});
-        run(s.model,"rules_save",{{"rules",definitions}});
+        run(s.model,"rules_save",{{"revision",s.model.state().value("ruleRevision")},{"rules",definitions}});
         QVERIFY(click(s.root,"rulesNavigation"));wait(s.model);
         QVERIFY(click(s.root,"newRule"));
         QVERIFY(edit(s.root,"ruleLabel","At capacity"));
@@ -997,6 +997,45 @@ private slots:
         QTimer::singleShot(0,[]{QCoreApplication::quit();});
         QCOMPARE(QGuiApplication::exec(),0);
         QVERIFY(!s.model.state().value("active").toBool());
+    }
+    void missingCategoryStopsSaveAll_data(){
+        QTest::addColumn<int>("position");
+        QTest::newRow("first")<<0;
+        QTest::newRow("middle")<<1;
+        QTest::newRow("last")<<2;
+    }
+    void missingCategoryStopsSaveAll(){
+        QFETCH(int,position);
+        Session s;createDocument(s,"Incomplete rule");
+        QVERIFY(click(s.root,"rulesNavigation"));wait(s.model);
+        for(const auto* name:{"First","Second"}){
+            transactionRule(s.root,name,name,"");
+            QVERIFY(click(s.root,"saveRules"));wait(s.model);
+        }
+        const auto revision=s.model.state().value("ruleRevision");
+        QVERIFY(click(s.root,"openRule_0"));QVERIFY(edit(s.root,"ruleLabel","First changed"));
+        QVERIFY(click(s.root,"openRule_1"));QVERIFY(edit(s.root,"ruleLabel","Second changed"));
+        QVERIFY(click(s.root,"newRule"));QVERIFY(edit(s.root,"ruleLabel","Missing category"));
+        if(position!=2)QVERIFY(QMetaObject::invokeMethod(s.root,"moveRule",Q_ARG(QVariant,2),Q_ARG(QVariant,position)));
+        QVERIFY(click(s.root,position==0?"openRule_1":"openRule_0"));
+        QVERIFY(click(s.root,"accountNavigation"));QVERIFY(click(s.root,"rulesGuardSave"));
+        wait(s.model);
+        QTRY_VERIFY(!object(s.root,"rulesLeaveDialog")->property("visible").toBool());
+        QCOMPARE(page(s.root),"rules");
+        QVERIFY(!s.root->property("ruleValidatingAll").toBool());
+        QCOMPARE(s.root->property("unsavedRuleCount").toInt(),3);
+        QCOMPARE(s.root->property("ruleIndex").toInt(),position);
+        QCOMPARE(object(s.root,"ruleLabel")->property("text").toString(),"Missing category");
+        QVERIFY(s.root->property("ruleValidationError").toString().contains("category"));
+        QTRY_VERIFY(object(s.root,"ruleCategory")->property("activeFocus").toBool());
+        QCOMPARE(s.model.state().value("ruleRevision"),revision);
+        QVERIFY(QMetaObject::invokeMethod(object(s.root,"ruleCategory"),"selectIndex",Q_ARG(QVariant,0)));
+        QVERIFY(click(s.root,"accountNavigation"));QVERIFY(click(s.root,"rulesGuardSave"));wait(s.model);
+        QTRY_COMPARE(page(s.root),"ledger");
+        auto saved=s.model.state().value("rules").toList();QCOMPARE(saved.size(),3);
+        QCOMPARE(saved.takeAt(position).toMap().value("label").toString(),"Missing category");
+        QCOMPARE(saved[0].toMap().value("label").toString(),"First changed");
+        QCOMPARE(saved[1].toMap().value("label").toString(),"Second changed");
     }
     void saveAllLeaveIsAtomicAndSelectsInvalidRule(){
         Session s;createDocument(s,"Save all rules");
@@ -1398,7 +1437,12 @@ private slots:
         QVERIFY(click(s.root,"saveRules"));wait(s.model);
         const auto qif=s.path("wise.qif");writeQif(qif,wise());
         run(s.model,"import",{{"path",qif},{"profile","DMY"}});
-        if(page(s.root)!="rules"){QVERIFY(click(s.root,"rulesNavigation"));wait(s.model);}
+        // A completed statement import opens the destination ledger. Returning
+        // to Rules starts with no selected rule, even when the list has one row.
+        QCOMPARE(page(s.root),"ledger");
+        QVERIFY(click(s.root,"rulesNavigation"));wait(s.model);
+        QCOMPARE(s.root->property("ruleIndex").toInt(),-1);
+        QVERIFY(click(s.root,"openRule_0"));
         QVERIFY(QMetaObject::invokeMethod(s.root,"previewRules"));wait(s.model);QVERIFY(click(s.root,"applyRules"));wait(s.model);
         QCOMPARE(draftOf(s.model).value("payee").toString(),"Tfl Travel UK");
         QVERIFY(click(s.root,"deleteRule_0"));QVERIFY(click(s.root,"confirmDeleteRule"));wait(s.model);
@@ -1541,7 +1585,7 @@ private slots:
         const auto pending=s.model.state().value("pending").toMap();
         s.model.command("rules_preview",{{"unsaved",false},{"replaceManual",false},{"batch",pending.value("id")},{"batchRevision",pending.value("revision").toString()}});
         QVERIFY(s.model.busy());
-        s.model.command("rules_save",{{"rules",QVariantList{}}});
+        s.model.command("rules_save",{{"revision",s.model.state().value("ruleRevision")},{"rules",QVariantList{}}});
         wait(s.model);
         QCOMPARE(s.model.state().value("ruleRevision").toString(),"1");
         QCOMPARE(s.model.state().value("rules").toList().size(),qsizetype(1));

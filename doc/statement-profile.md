@@ -8,7 +8,7 @@ Public descriptions treat OFX as the statement grammar, QFX as Quicken Web Conne
 
 The supported ASO SGML shape is an OFX 1.0.2 credit-card statement with the `.aso` label.
 
-A well-formed file of this shape imports, reviews, and commits through the existing `ofx-sgml-1` parser. The stored format is `aso` and the stored grammar is `ofx-sgml`. An ASO file whose body is OFX XML uses `ofx-xml-2` and grammar `ofx-xml`. A body that is neither OFX SGML nor OFX XML is refused with `File label does not match the statement grammar; no import was saved`. The original file stays unchanged and no partial import is saved. Sniffing an unlabeled body still follows the existing OFX/QIF rules and does not invent an `aso` label.
+A well-formed file of this shape imports, reviews, and commits through the current `ofx-sgml-2` parser. The stored format is `aso` and the stored grammar is `ofx-sgml`. An ASO file whose body is OFX XML uses `ofx-xml-3` and grammar `ofx-xml`. A body that is neither OFX SGML nor OFX XML is refused with `File label does not match the statement grammar; no import was saved`. The original file stays unchanged and no partial import is saved. Sniffing an unlabeled body still follows the existing OFX/QIF rules and does not invent an `aso` label.
 
 The inspected shape is CRLF, unindented, and ASCII. It has a nine-field `KEY:VALUE` header, a blank line, then SGML. Accepted header values for this shape are `OFXHEADER:100`, `DATA:OFXSGML`, `VERSION:102`, `SECURITY:TYPE1`, `ENCODING:USASCII`, `CHARSET:1252`, `COMPRESSION:NONE`, `OLDFILEUID:NONE`, and `NEWFILEUID:NONE`. `SECURITY` may be empty, `NONE`, or `TYPE1` on both SGML and XML headers. `TYPE1` is a header declaration on a readable body; iSpentIt does not decrypt it. Any other `SECURITY` value, and `COMPRESSION` other than empty or `NONE`, still refuse with `Encrypted or compressed OFX is not supported; no import was saved`. Declared charset 1252 is accepted when the body is valid UTF-8, including an ASCII body. A body that is not valid UTF-8 is refused before capture. Windows-1252 is not guessed. An Intuit `INTU.BID` header is not required.
 
@@ -20,7 +20,10 @@ The synthetic fixture is `tests/fixtures/statements/card-sgml.aso`. It uses the 
 
 ## Admitted messages
 
-Parsers: `ofx-sgml-1` and `ofx-xml-2`. See the [QIF profile](qif-profile.md) for its parser identities.
+New captures use `ofx-sgml-2` and `ofx-xml-3`. Retained sources and occurrence
+slices use their stored parser, including the previous `ofx-sgml-1` and
+`ofx-xml-2` interpretations. See the [QIF profile](qif-profile.md) for QIF
+parser identities.
 
 Admitted top-level message sets are `SIGNONMSGSRSV1`, `BANKMSGSRSV1`, and `CREDITCARDMSGSRSV1`. Any other top-level set, including investment, securities, bill pay, and profile, refuses the file before capture with `Unsupported OFX message set; no transactions were imported`. A bank statement that also contains another message set refuses the whole file. No partial financial import is saved.
 
@@ -31,6 +34,11 @@ Bank download is `STMTTRNRQ`/`STMTTRNRS` with `STMTRS`: `CURDEF`, `BANKACCTFROM`
 These response children also refuse the whole file before capture, because interpreting or dropping them would choose unstated financial meaning: `STMTRS` cash-advance balance and interest rate; `CCSTMTRS` cash-advance balance, available cash advance, cash-advance credit limit, purchase/cash/transfer interest, and reward information from section 11.4.3. Any statement child outside the admitted set is malformed. `BALLIST` and any other aggregate whose name contains `BAL`, other than `LEDGERBAL`, `AVAILBAL`, and `BALAMT`, suppresses a staged reported balance and does not by itself refuse the file. `AVAILBAL` is not the ledger balance.
 
 A statement `STATUS` `CODE` other than `0` refuses the file with `Statement status is not success; no import was saved`. Missing statement status is malformed. A non-zero signon code with at least one statement is recorded as `SIGNON status N` and parsing continues. Signon failure with no statement refuses with `Signon failed and no statement was included; no import was saved`. No statement and no signon failure refuses with `No bank or credit-card statement was found`. A successful empty `BANKTRANLIST` is one account with zero records. An empty result is not success when the file is malformed.
+
+For new imports, a transaction must be a direct child of the statement's
+`BANKTRANLIST`. A nested, misplaced or empty transaction refuses the entire
+file before capture, including a self-closing XML `STMTTRN` or `CCSTMTTRN`.
+An empty list is valid in either grammar.
 
 ## Header, encoding, and grammar
 
@@ -50,7 +58,7 @@ The calendar date is the first eight `YYYYMMDD` digits of `DTPOSTED` when they a
 
 `CURDEF` must be a supported catalog currency. A missing or unsupported code refuses the file with `Statement currency is missing or unsupported; no conversion was applied`. Two different `CURDEF` values in one statement refuse the file as malformed before capture. At prepare time, `CURDEF` must match the mapped or created target account. A mismatch refuses the whole prepare with `Statement currency CODE does not match the target account; no conversion was applied` and saves nothing. There is no conversion policy.
 
-A transaction `CURRENCY` that differs from `CURDEF` blocks that record with `currency_mismatch`. `TRNAMT` is kept as uninterpreted text and the original amount stays unavailable. `ORIGCURRENCY` blocks the record. `TRNAMT` is not treated as an already converted account amount.
+A transaction `CURRENCY` with missing, empty or conflicting `CURSYM` values, or one that differs from `CURDEF`, blocks that record with `currency_mismatch`. `TRNAMT` is kept as uninterpreted text and the original amount stays unavailable. `ORIGCURRENCY` blocks the record. `TRNAMT` is not treated as an already converted account amount.
 
 ## Fields that block a record
 
@@ -60,7 +68,7 @@ These stay in evidence and block the record, so the account cannot be committed 
 - `INV401KSOURCE`, `IMAGEDATA`
 - unknown `TRNTYPE`, missing `TRNTYPE`, and `HOLD`
 - `TRNTYPE` `XFER`, `BANKACCTTO`, or `CCACCTTO` (`Issue::transfer`)
-- conflicting repeated values of the same field
+- conflicting repeated values of the same field, including nested payee names and currency symbols in either order
 - `NAME` and `PAYEE` both present and different
 - `CHECKNUM` and `REFNUM` both present and different
 - any other unknown `STMTTRN` child, including a loan-payment breakdown
@@ -73,7 +81,20 @@ Reported balance is `LEDGERBAL`/`BALAMT` only, and only when that text parses ex
 
 ## Accounts in one file
 
-Every statement account is mapped explicitly through the existing whole-source account workflow. An OFX-family file opens that mapping even when it contains one account. The evidence label is the institution id, a space, and the account number, or the account number alone when the institution id is empty. A created account name is that label. Currency comes from `CURDEF` and must match the target. The account number is required; a missing `ACCTID` refuses the file. No section is omitted. Account identity and currency are not inferred from a name. Account rename, archive, deletion, opening-balance correction after commit, and currency reassignment are the account commands in [account commands](accounts.md).
+A first import requires confirmation for each bank or card account, even in a
+single-account statement. A name or alias can suggest an active account in
+the statement currency. The dialog shows the institution and account type
+when supplied, the account number, currency and proposed destination together.
+The user can change the choice or cancel before anything is captured.
+
+For a single source account, reuse a confirmed mapping only when the retained,
+non-aborted mappings for the same institution, account number, type and
+currency identify exactly one active account in that currency. An omitted
+institution matches only another omission. An explicit destination that differs
+from the mapping still opens the dialog. Multiple source accounts always
+require confirmation.
+
+The evidence label is the institution id, a space, and the account number, or the account number alone when the institution id is empty. A created account name is that label. Currency comes from `CURDEF` and must match the target. The account number is required; a missing `ACCTID` refuses the file. No section is omitted. Account identity and currency are not inferred from a name. Account rename, archive, deletion, opening-balance correction after commit, and currency reassignment are the account commands in [account commands](accounts.md).
 
 ## Duplicate recognition
 

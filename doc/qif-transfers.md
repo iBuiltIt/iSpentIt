@@ -1,6 +1,6 @@
 # QIF transfer destinations
 
-Last updated: 2026-11-17
+Last updated: 2026-12-26
 
 See the [QIF banking profile](qif-profile.md) for parser behavior. Class suffixes remain separate source metadata. A malformed amount cannot erase a retained transfer destination.
 
@@ -8,6 +8,10 @@ The parser retains `L[Account]` and `S[Account]` destinations. Exact
 [account names and confirmed aliases](accounts.md#account-names-and-aliases)
 also identify transfer destinations without brackets. Grouped matching
 compares allocation amounts, allowing a separate ordinary fee split.
+
+For an existing split, check the live link and then the [stored category
+identity](categories.md) before resolving names. Subsequent imports must leave
+bound categories in place even if their original names now identify accounts.
 
 ## Review and resolution
 

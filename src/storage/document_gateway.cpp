@@ -96,17 +96,15 @@ public:
             Secret public_key{std::string(public_document_key)};
             const auto result=store_->rekey(public_key.text);
             adopt(public_key.text);
-            if(result==ImportStore::RekeyResult::committed_unconfirmed)
-                throw std::runtime_error("The password was changed, but iSpentIt could not confirm the file. Close it and open it with the new password before continuing.");
-            return app::PasswordUpdate::removed;
+            return result==ImportStore::RekeyResult::committed_unconfirmed
+                ? app::PasswordUpdate::removed_unverified : app::PasswordUpdate::removed;
         }
         Secret next_key{password_key(next)};
         if(same_secret(next_key.text,old.text))return app::PasswordUpdate::unchanged;
         const auto result=store_->rekey(next_key.text);
         adopt(next_key.text);
-        if(result==ImportStore::RekeyResult::committed_unconfirmed)
-            throw std::runtime_error("The password was changed, but iSpentIt could not confirm the file. Close it and open it with the new password before continuing.");
-        return app::PasswordUpdate::changed;
+        return result==ImportStore::RekeyResult::committed_unconfirmed
+            ? app::PasswordUpdate::changed_unverified : app::PasswordUpdate::changed;
     }
     void create(const std::filesystem::path& p,bool protected_mode,std::string_view password,
                 std::string_view name,const Currency& currency,std::string_view today) override {

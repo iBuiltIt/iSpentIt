@@ -17,6 +17,19 @@ stored opening; partial ranges add all current transactions before the start dat
 Unchecked exports have no opening. Export requires at least one selected account and
 ranges are validated before writing; Cancel remains available. Empty accounts use their opening date.
 
+Each exported account supplies its own transfer links. The other account’s
+name stays on each linked split even when that account or its posting date is
+outside the selection. Bound categories use their current names. The account
+open in the ledger has no effect on the result.
+
+Before writing, check names against the [QIF grammar](qif-profile.md). Refuse
+an invalid transfer reference such as `[Joint/House]` and identify the account.
+An ordinary category with a slash needs an exact catalog entry. Selecting both
+`Phone` and `Phone/Mobile` as used categories makes the latter ambiguous with a
+class. Identify both names so the user can change the selection, rename a
+category or export without ordinary categories. Reject names that the importer
+would decode differently, such as a literal `&amp;` in a category or account name.
+
 iSpentIt Export independently selects Rules, Reports and Categories, all initially checked. Export requires
 at least one group. A versioned UTF-8 JSON exchange format is independent of the
 experimental database schema. It contains saved definitions, not transactions,

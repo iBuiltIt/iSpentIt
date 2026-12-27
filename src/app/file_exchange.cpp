@@ -14,6 +14,21 @@ struct RestoreAccount {
 };
 std::string field(std::string_view value) {return qif_export_text(value);}
 std::string decimal(const Money& value){AmountFormat format;format.enabled=false;return display_amount(value,format);}
+std::string transfer_reference(const std::string& name) {
+    const auto reference="["+name+"]";
+    if(reference.size()>qif::max_field || !qif::transfer_destination(reference) || name.find("&amp;")!=name.npos)
+        throw std::invalid_argument("QIF cannot represent a transfer to “"+name+"”. Rename the account or exclude the affected transactions.");
+    return reference;
+}
+void check_category_names(const std::set<std::string>& used,const std::set<std::string>& declared) {
+    for(const auto& name:used) {
+        const auto slash=name.rfind('/');
+        if(name.find("&amp;")!=name.npos || (slash!=name.npos && !declared.contains(name)))
+            throw std::invalid_argument("QIF cannot preserve the category “"+name+"”. Rename it or export without categories.");
+        if(slash!=name.npos && declared.contains(name.substr(0,slash)))
+            throw std::invalid_argument("QIF cannot distinguish “"+name+"” from “"+name.substr(0,slash)+"” with a class. Rename one category, change the selection or export without categories.");
+    }
+}
 }
 std::string qif_export_text(std::string_view value) {
     if(!qif::valid_utf8(value))throw std::invalid_argument("QIF export contains invalid text.");
@@ -48,21 +63,29 @@ std::string export_qif(ImportRepository& repo,const std::vector<QifExportRange>&
     if(changedName)for(auto a=names.begin();a!=names.end();++a)for(auto b=std::next(a);b!=names.end();++b)
         if(account_name_matches(a->second,b->second))throw std::invalid_argument("Two account names become identical in QIF. Give those accounts distinct names before exporting.");
     using Key=std::tuple<std::int64_t,imports::Occurrence,std::string>;
-    std::map<Key,std::string> transfers;
-    for(const auto& value:repo.transfers())if(!value.link.unresolved && !value.link.destination_released && value.link.origin.state!=transfers::State::removed && value.link.destination.state!=transfers::State::removed){
-        const auto& a=value.link.origin.endpoint;const auto& b=value.link.destination.endpoint;
-        transfers[{a.account,a.entry,a.allocation}]="["+names.at(b.account)+"]";
-        transfers[{b.account,b.entry,b.allocation}]="["+names.at(a.account)+"]";
-    }
     std::string out;std::set<std::int64_t> seen;std::set<std::string> usedCategories;
     for(const auto& range:ranges){
         context.checkpoint();if(!seen.insert(range.account).second)throw std::invalid_argument("An account was selected more than once.");
         if(qif::date(range.start,qif::DateOrder::mdy)!=range.start || qif::date(range.end,qif::DateOrder::mdy)!=range.end || range.start>range.end)throw std::invalid_argument("Choose a valid start and end date.");
         repo.select_account(range.account);const auto account=repo.account();auto rows=repo.current_ledger();
+        const auto& accountName=names.at(range.account);
+        if(accountName.find_first_not_of(' ')==accountName.npos || accountName.find("&amp;")!=accountName.npos)
+            throw std::invalid_argument("QIF cannot preserve the account name “"+accountName+"”. Rename the account or leave it out of the export.");
+        // transfers() is scoped to the selected account. Resolve each split
+        // even if its other endpoint is outside the requested accounts or dates.
+        std::map<Key,std::int64_t> counterparts;
+        for(const auto& value:repo.transfers()) {
+            context.checkpoint();
+            const auto& link=value.link;
+            if(link.unresolved || link.destination_released || link.origin.state==transfers::State::removed || link.destination.state==transfers::State::removed)continue;
+            const auto& a=link.origin.endpoint;const auto& b=link.destination.endpoint;
+            counterparts[{a.account,a.entry,a.allocation}]=b.account;
+            counterparts[{b.account,b.entry,b.allocation}]=a.account;
+        }
         std::stable_sort(rows.begin(),rows.end(),[](const auto& a,const auto& b){return a.draft.date<b.draft.date;});
         auto balance=account.opening;
         if(opening)for(const auto& row:rows){context.checkpoint();if(row.draft.date<range.start)balance=balance+row.draft.transaction.effective_total();}
-        out+="!Account\nN"+field(account.name)+"\nTBank\n";
+        out+="!Account\nN"+accountName+"\nTBank\n";
         if(opening)out+="B"+decimal(balance)+"\n";
         out+="^\n!Type:Bank\n";
         for(const auto& row:rows){
@@ -70,10 +93,18 @@ std::string export_qif(ImportRepository& repo,const std::vector<QifExportRange>&
             out+="D"+d.date.substr(5,2)+"/"+d.date.substr(8,2)+"/"+d.date.substr(0,4)+"\nT"+decimal(d.transaction.effective_total())+"\nP"+field(d.payee)+"\nM"+field(d.memo)+"\n";
             const auto& allocations=d.transaction.allocations();
             for(const auto& a:allocations){
-                std::string category;const auto transfer=transfers.find({range.account,row.identity,a.identity});
-                if(transfer!=transfers.end())category=transfer->second;
-                else if(auto target=repo.resolve_account_name(a.category))category="["+names.at(*target)+"]";
-                else if(categories){category=a.category_binding?repo.resolve_category(a.category_binding->identity).path:a.category;if(!category.empty())usedCategories.insert(category);}
+                std::string category;
+                const auto transfer=counterparts.find({range.account,row.identity,a.identity});
+                if(transfer!=counterparts.end())category=transfer_reference(names.at(transfer->second));
+                else if(a.needs_name_resolution()){
+                    const auto explicitName=qif::transfer_destination(a.category);
+                    if(const auto target=repo.resolve_account_name(explicitName.value_or(a.category)))category=transfer_reference(names.at(*target));
+                    else if(explicitName)category=transfer_reference(field(*explicitName));
+                }
+                if(category.empty() && categories){
+                    category=a.category_binding?repo.resolve_category(a.category_binding->identity).path:a.category;
+                    if(!category.empty())usedCategories.insert(category);
+                }
                 if(allocations.size()==1 && (a.memo.empty() || a.memo==d.memo)){if(!category.empty())out+="L"+field(category)+"\n";}
                 else out+="S"+field(category)+"\nE"+field(a.memo)+"\n$"+decimal(a.amount)+"\n";
             }
@@ -81,7 +112,17 @@ std::string export_qif(ImportRepository& repo,const std::vector<QifExportRange>&
             if(out.size()>64U*1024U*1024U)throw std::invalid_argument("This export is too large. Select a shorter period.");
         }
     }
-    if(categories){std::string catalog;for(const auto& c:repo.category_catalog().categories)if(!c.deleted && usedCategories.contains(c.name))catalog+="N"+field(c.name)+"\n"+(c.income?"I":"E")+"\n^\n";if(!catalog.empty())out="!Type:Cat\n"+catalog+out;}
+    if(categories){
+        std::string catalog;
+        std::set<std::string> declared;
+        for(const auto& c:repo.category_catalog().categories)if(!c.deleted && usedCategories.contains(c.name)){
+            declared.insert(c.name);
+            catalog+="N"+field(c.name)+"\n"+(c.income?"I":"E")+"\n^\n";
+        }
+        if(declared.size()>4096)throw std::invalid_argument("QIF supports up to 4,096 categories. Select fewer transactions or export without categories.");
+        check_category_names(usedCategories,declared);
+        if(!catalog.empty())out="!Type:Cat\n"+catalog+out;
+    }
     if(out.size()>64U*1024U*1024U)throw std::invalid_argument("This export is too large. Select a shorter period.");
     restore.restore();return out;
 }

@@ -152,6 +152,7 @@ struct ImportGroup {
     std::size_t repairs_total=0, repairs_done=0, unresolved=0, blocked_records=0, amount_repairs=0;
     std::size_t unresolved_transfers=0;
     std::vector<ImportBlocker> blockers={};
+    std::string parser={};
 };
 struct MissingImportCategories { std::string source; std::vector<std::string> names; };
 struct ImportRepairProgress {std::size_t total=0,done=0,amounts=0,blocked=0;};
@@ -441,6 +442,9 @@ public:
     virtual std::optional<CategoryReceipt> category_change_outcome(std::string_view) const { throw std::logic_error("Categories are not supported by this dataset"); }
     virtual std::vector<CategoryReceipt> category_history(std::string_view) const { throw std::logic_error("Categories are not supported by this dataset"); }
     virtual CategoryDisplay resolve_category(std::string_view) const { throw std::logic_error("Categories are not supported by this dataset"); }
+    // Both Restore commands must require a choice when an ordinary imported
+    // name can no longer be bound. An explicit QIF destination stays explicit.
+    bool restore_imported_category(Allocation&,const CategoryCatalog&) const;
     virtual bool committed_changes_supported() const { return false; }
     virtual CommittedEntry committed_entry(const imports::Occurrence&) const { throw std::logic_error("Committed changes require a new dataset"); }
     virtual std::vector<CommittedHistoryItem> committed_history(const imports::Occurrence&) const { throw std::logic_error("Committed history is unavailable"); }

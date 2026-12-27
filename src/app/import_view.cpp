@@ -19,10 +19,9 @@ std::string_view category(const LedgerRow& r) {
     if(r.draft.transaction.allocations().size()==1)return r.draft.transaction.allocations()[0].category;
     return "Split";
 }
-}
-LedgerView ledger_view(const Account& account,std::vector<LedgerRow> rows,std::string_view literal,int column,bool descending) {
+LedgerView build_view(const Account& account,std::vector<LedgerRow> rows,std::string_view literal,int column,bool descending,bool report) {
     if(column<0 || column>5 || literal.size()>256 || !qif::valid_utf8(literal)) throw std::invalid_argument("Invalid ledger query");
-    rows.push_back({{"",0},0,{account.opening_date,"Opening Balance","",Transaction::manual(account.opening,{{"Opening Balance","",account.opening}})},true});
+    if(!report)rows.push_back({{"",0},0,{account.opening_date,"Opening Balance","",Transaction::manual(account.opening,{{"Opening Balance","",account.opening}})},true});
     std::sort(rows.begin(),rows.end(),[](const auto& a,const auto& b){
         return std::tie(a.draft.date,a.sequence,a.identity)<std::tie(b.draft.date,b.sequence,b.identity);
     });
@@ -49,7 +48,7 @@ LedgerView ledger_view(const Account& account,std::vector<LedgerRow> rows,std::s
         for(std::size_t i=0;i<slots.size();++i)posting_order[slots[i]]=by_ordinal[i];
     }
     out.balances.resize(out.rows.size(),zero);
-    for(const auto i:posting_order) {
+    if(!report)for(const auto i:posting_order) {
         out.ending=out.ending+out.rows[i].draft.transaction.effective_total();
         out.balances[i]=out.ending;
     }
@@ -62,7 +61,7 @@ LedgerView ledger_view(const Account& account,std::vector<LedgerRow> rows,std::s
             for(const auto& allocation:r.draft.transaction.allocations()) match|=folded(allocation.category).find(needle)!=std::string::npos || folded(allocation.memo).find(needle)!=std::string::npos;
         }
         if(!match) continue;
-        out.order.push_back(i); (amount.units()<0?withdrawals:deposits).push_back(amount);
+        out.order.push_back(i); if(!report)(amount.units()<0?withdrawals:deposits).push_back(amount);
     }
     out.withdrawals=imports::sum(account.currency,withdrawals); out.deposits=imports::sum(account.currency,deposits);
     if(column==0) {
@@ -81,23 +80,42 @@ LedgerView ledger_view(const Account& account,std::vector<LedgerRow> rows,std::s
         return cmp==0?x.sequence<y.sequence:descending?cmp>0:cmp<0;
     });return out;
 }
+} // namespace
+LedgerView ledger_view(const Account& account,std::vector<LedgerRow> rows,std::string_view literal,int column,bool descending) {
+    return build_view(account,std::move(rows),literal,column,descending,false);
+}
 LedgerView search_ledger(const Account& account,std::vector<LedgerRow> rows,LedgerSearch& query,int column,bool descending,
-                         const SourceLookup& source,const std::function<bool()>& cancelled) {
+                         const SourceLookup& source,const std::function<bool()>& cancelled,
+                         const AmountFormat& format,const ReportLookup& report) {
     const auto check_cancel=[&]{if(cancelled && cancelled())throw rules::RegexError(rules::RegexFailure::cancelled,"Search cancelled");};
     check_cancel();
-    auto out=ledger_view(account,std::move(rows),"",column,descending);
+    auto out=build_view(account,std::move(rows),"",column,descending,static_cast<bool>(report));
     check_cancel();if(query.empty())return out;
     std::vector<std::size_t> order;std::vector<Money> withdrawals,deposits;
     for(const auto index:out.order){
         const auto& row=out.rows[index];
-        std::vector<std::string> amounts;amounts.reserve(row.draft.transaction.allocations().size()+2);
-        amounts.push_back(decimal(row.draft.transaction.effective_total()));amounts.push_back(decimal(out.balances[index]));
-        for(const auto& a:row.draft.transaction.allocations())amounts.push_back(decimal(a.amount));
+        std::vector<std::string> amounts;
+        ReportSearchFields detail;
         const auto date=query.display_date(row.draft.date);
         std::vector<std::string_view> fields;std::optional<std::string_view> raw;
         if(query.source_mode()) {if(source && !row.identity.batch.empty())raw=source(row.identity);if(raw)fields.push_back(*raw);}
         else {
             fields={date,row.draft.payee,row.draft.memo,account.currency.code()};
+            const auto add_amount=[&](const Money& value){
+                amounts.push_back(decimal(value));
+                if(format.enabled){
+                    auto displayed=display_amount(value,format);
+                    if(displayed!=amounts.back())amounts.push_back(std::move(displayed));
+                }
+            };
+            add_amount(row.draft.transaction.effective_total());
+            if(report){
+                detail=report(row.identity);
+                fields.push_back(detail.account);
+                fields.push_back(detail.included);
+                if(detail.plain_included!=detail.included)fields.push_back(detail.plain_included);
+            }else add_amount(out.balances[index]);
+            for(const auto& a:row.draft.transaction.allocations())add_amount(a.amount);
             for(const auto& amount:amounts)fields.push_back(amount);
             for(const auto& a:row.draft.transaction.allocations()){fields.push_back(a.category);fields.push_back(a.memo);}
         }
@@ -110,7 +128,8 @@ LedgerView search_ledger(const Account& account,std::vector<LedgerRow> rows,Ledg
             categories.push_back(name);
         }
         if(!query.matches(row.draft.date,fields,raw.has_value(),cancelled,categories))continue;
-        order.push_back(index);const auto total=row.draft.transaction.effective_total();(total.units()<0?withdrawals:deposits).push_back(total);
+        order.push_back(index);if(report)continue;
+        const auto total=row.draft.transaction.effective_total();(total.units()<0?withdrawals:deposits).push_back(total);
     }
     out.order=std::move(order);out.withdrawals=imports::sum(account.currency,withdrawals);out.deposits=imports::sum(account.currency,deposits);return out;
 }

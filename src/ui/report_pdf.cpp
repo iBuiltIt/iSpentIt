@@ -120,8 +120,11 @@ void charts(Builder& b,const QVariantMap& currency,const QVariantList& periods,c
             const double top=b.y;
             if(graph=="pie") {
                 int angle=90*16,used=0;
+                double cumulative=0;
                 for(int r=0;r<rows.size();++r){const auto row=rows[r].toMap();const auto v=row.value("cells").toList()[period].toMap().value("value").toDouble();
-                    const int span=r+1==rows.size()?5760-used:static_cast<int>(std::round(v/total*5760));used+=span;
+                    cumulative+=v;
+                    const int end=static_cast<int>(std::round(cumulative/total*5760));
+                    const int span=end-used;used=end;
                     b.mark({Mark::pie,{margin+b.width/2-70,top,140,140},{},QColor::fromHsl(row.value("hue").toInt(),153,122),10,false,angle,-span});angle-=span;
                 }
             } else {

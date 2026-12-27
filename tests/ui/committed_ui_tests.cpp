@@ -19,6 +19,7 @@ class ChangeFaultGateway final : public app::DocumentGateway, public app::Import
     std::unique_ptr<app::DocumentGateway> inner=storage::document_gateway();
     app::ImportRepository& repo() const {return inner->repository();}
 public:
+    bool failHistory=false;
     bool loseAcknowledgement=false,unknownOutcome=false,failBefore=false,failRefresh=false,refreshBroken=false;
     void create(const std::filesystem::path& p,bool mode,std::string_view pw,std::string_view name,const Currency& c,std::string_view day) override {inner->create(p,mode,pw,name,c,day);}
     void open(const std::filesystem::path& p,std::optional<std::string> pw) override {refreshBroken=false;inner->open(p,std::move(pw));}
@@ -95,6 +96,7 @@ public:
         if(unknownOutcome)throw std::runtime_error("Injected unavailable outcome");return repo().committed_change_outcome(op);
     }
     app::AccountHistoryPage account_change_history(std::int64_t account,std::int64_t before,std::size_t limit,const std::optional<imports::Occurrence>& focus) const override {
+        if(failHistory)throw std::runtime_error("Injected history read failure");
         return repo().account_change_history(account,before,limit,focus);
     }
     std::string action_display_label(const app::ActionSummary& action) const override {return repo().action_display_label(action);}
@@ -147,6 +149,23 @@ private slots:
         QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settings.path());QSettings::setPath(QSettings::IniFormat,QSettings::SystemScope,settings.path());
     }
     void init(){QSettings().clear();}
+    void historyReadFailureAndRetry(){
+        QTemporaryDir dir;
+        auto gateway=std::make_unique<ChangeFaultGateway>();auto* fault=gateway.get();
+        ImportModel model(std::move(gateway));QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("workflow",&model);engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());auto* root=engine.rootObjects().first();
+        run(model,"create",{{"path",dir.filePath("document")},{"protected",false},{"name","Checking"},{"currency","CAD"}});
+        fault->failHistory=true;QVERIFY(click(root,"historyNavigation"));
+        QVERIFY(object(root,"historyLoading")->property("visible").toBool());
+        QVERIFY(!object(root,"historyEmpty")->property("visible").toBool());
+        wait(model,false);
+        QVERIFY(object(root,"historyError")->property("visible").toBool());
+        QVERIFY(!object(root,"historyEmpty")->property("visible").toBool());
+        fault->failHistory=false;QVERIFY(click(root,"historyNavigation"));wait(model);
+        QVERIFY(!object(root,"historyError")->property("visible").toBool());
+        QVERIFY(object(root,"historyEmpty")->property("visible").toBool());
+    }
     void linearUndoRedo() {
         QTemporaryDir dir;ImportModel model(storage::document_gateway());
         QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("workflow",&model);engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));
@@ -553,7 +572,7 @@ private slots:
         QTemporaryDir dir;auto gateway=std::make_unique<ChangeFaultGateway>();auto* fault=gateway.get();ImportModel model(std::move(gateway));prepare(model,dir.path());
         const auto id=model.rowIdentity(model.selectedRowIndex());auto change=selected(model).value("draft").toMap();change["payee"]="Recovered edit";
         fault->loseAcknowledgement=true;run(model,"accept_edit",change);QCOMPARE(selected(model).value("draft").toMap().value("payee").toString(),"Recovered edit");
-        change["payee"]="Unknown acknowledgement";fault->unknownOutcome=true;run(model,"accept_edit",change,false);QVERIFY(!model.state().value("active").toBool());
+        change=selected(model).value("draft").toMap();change["payee"]="Unknown acknowledgement";fault->unknownOutcome=true;run(model,"accept_edit",change,false);QVERIFY(!model.state().value("active").toBool());
         fault->unknownOutcome=false;fault->loseAcknowledgement=false;run(model,"open",{{"path",dir.path()+"/document"}});run(model,"inspect",id);QCOMPARE(selected(model).value("draft").toMap().value("payee").toString(),"Unknown acknowledgement");QVERIFY(!model.state().value("canUndoEdit").toBool());run(model,"history");QCOMPARE(model.state().value("history").toList().size(),4);
     }
     void failedApplyRetainsBufferAndKnownSaveIsReported() {

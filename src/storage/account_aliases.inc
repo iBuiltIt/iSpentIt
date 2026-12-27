@@ -54,14 +54,18 @@ void ImportStore::require_account_name(std::string_view name,std::int64_t accoun
     for(const auto& c:category_catalog().categories)if(!c.deleted && app::account_name_matches(c.name,name))
         fail(SQLITE_CONSTRAINT,"That name belongs to an ordinary category. Rename the category before using this account name or alias.");
 }
-std::optional<std::string> ImportStore::transfer_name(std::string_view category) const {
+std::optional<std::string> ImportStore::source_transfer_name(std::string_view category) const {
     if(const auto bracketed=qif::transfer_destination(category))return std::string(*bracketed);
     try {if(resolve_account_name(category))return std::string(category);}
     catch(const ImportError& error){if(error.code()!=SQLITE_CONSTRAINT)throw;return std::string(category);} // Ambiguity is a reviewable transfer blocker.
 
     return {};
 }
+std::optional<std::string> ImportStore::transfer_name(const Allocation& part) const {
+    if(!part.needs_name_resolution())return {};
+    return source_transfer_name(part.category);
+}
 void ImportStore::require_qif_transfers(const imports::Occurrence& id,const imports::DraftRow& draft,const ResolvedTransfers& resolved) const {
-    for(const auto& a:draft.transaction.allocations())if(transfer_name(a.category) && !resolved.contains({id.batch,id.ordinal,a.identity}))
+    for(const auto& a:draft.transaction.allocations())if(!resolved.contains({id.batch,id.ordinal,a.identity}) && transfer_name(a))
         fail(SQLITE_CONSTRAINT,"Resolve every account allocation before committing: choose its destination or link an existing transfer");
 }

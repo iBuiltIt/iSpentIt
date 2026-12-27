@@ -230,7 +230,8 @@ void exclusive_file(const std::filesystem::path& path) {
     if (!created) fail(created.code, created.message);
 #else
     int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-    if (fd < 0) fail(SQLITE_CANTOPEN, "Cannot create new storage file exclusively");
+    if (fd < 0) fail(SQLITE_CANTOPEN, errno==EEXIST ?
+        "That file already exists. Choose a different filename." : "Cannot create the file. Check the folder and try again.");
     if (::close(fd) != 0) fail(SQLITE_IOERR_CLOSE);
 #endif
 }
@@ -892,9 +893,9 @@ void overlay_occurrence(const Statement& row,qif::Record& source) {
     source.time_evidence=row.bytes(6);source.trntype=row.bytes(7);source.uninterpreted=row.bytes(8);
 }
 statements::Index indexed_source(sqlite3* db,std::string_view source_id,std::string_view bytes,const std::function<void()>& checkpoint={}) {
-    Statement header(db,"SELECT format FROM source_headers WHERE source_id=?");header.text(1,source_id);
+    Statement header(db,"SELECT h.format,b.parser FROM source_headers h JOIN import_group_accounts m ON m.group_id=h.source_id JOIN batches b ON b.id=m.batch WHERE h.source_id=? LIMIT 1");header.text(1,source_id);
     if(!header.row()) fail(SQLITE_CORRUPT,"Source header is missing");
-    auto index=statements::inspect(bytes,header.bytes(0),checkpoint);
+    auto index=statements::inspect_retained(bytes,header.bytes(0),header.bytes(1),checkpoint);
     if(!index.admissible || !index.refusal.empty() || index.diagnostic) fail(SQLITE_CORRUPT,"Invalid grouped source structure");
     return index;
 }
@@ -1200,7 +1201,7 @@ ImportStore::~ImportStore()=default;
 ImportStore::ImportStore(ImportStore&&) noexcept=default;
 ImportStore& ImportStore::operator=(ImportStore&&) noexcept=default;
 void ImportStore::observer(ImportObserver f) { impl_->observer=std::move(f); }
-ImportStore ImportStore::connect(const std::filesystem::path& requested_path, std::string_view password, bool create, const app::OperationContext* context,bool overwrite,const std::filesystem::path& cache,bool activate) {
+ImportStore ImportStore::connect(const std::filesystem::path& requested_path, std::string_view password, bool create, const app::OperationContext* context,const std::filesystem::path& cache,bool activate) {
     if(context) context->checkpoint("Opening file");
     if (password.empty() || password.size() > 1024) fail(SQLITE_MISUSE, "Password length is invalid");
     // Resolve the parent once for both session locking and all database I/O.
@@ -1219,41 +1220,13 @@ ImportStore ImportStore::connect(const std::filesystem::path& requested_path, st
     impl->path=path;
     impl->lock=std::make_unique<DocumentLock>(path);
     if(create) {
-#ifdef _WIN32
-        if(overwrite && win::path_exists(path)) {
-            if(!win::is_single_regular_file(path))fail(SQLITE_CANTOPEN,"Dataset is not a supported regular file");
-            // Explicit creation-time replacement discards the old database and its journals.
-            // Keep the document lock throughout so another iSpentIt instance cannot use it.
-            for(const auto* suffix:{"-journal","-wal","-shm"}) {
-                auto sidecar=path; sidecar+=suffix;
-                const auto removed=win::remove_if_present(sidecar);
-                if(!removed)fail(removed.code,removed.message);
-            }
-            const auto replaced=win::truncate_owned_regular(path);
-            if(!replaced)fail(replaced.code,replaced.message);
-        } else exclusive_file(path);
-#else
-        struct stat previous{};
-        if(overwrite && ::lstat(path.c_str(),&previous)==0) {
-            if(!S_ISREG(previous.st_mode) || previous.st_nlink!=1)fail(SQLITE_CANTOPEN,"Dataset is not a supported regular file");
-            // Explicit creation-time replacement discards the old database and its journals.
-            // Keep the document lock throughout so another iSpentIt instance cannot use it.
-            for(const auto* suffix:{"-journal","-wal","-shm"}) {
-                const auto sidecar=path.string()+suffix;
-                if(::unlink(sidecar.c_str())!=0 && errno!=ENOENT)fail(SQLITE_IOERR_DELETE,"Cannot remove the old dataset journal");
-            }
-            const int fd=::open(path.c_str(),O_WRONLY|O_NOFOLLOW);
-            if(fd<0)fail(SQLITE_CANTOPEN,"Cannot overwrite dataset");
-            struct stat opened{};
-            const bool same=::fstat(fd,&opened)==0 && opened.st_dev==previous.st_dev && opened.st_ino==previous.st_ino && opened.st_nlink==1;
-            if(!same || ::fchmod(fd,0600)!=0 || ::ftruncate(fd,0)!=0) {::close(fd);fail(SQLITE_IOERR,"Cannot overwrite dataset");}
-            const int synced=::fsync(fd);const int closed=::close(fd);
-            if(synced!=0 || closed!=0)fail(SQLITE_IOERR,"Dataset replacement could not be completed");
-        } else exclusive_file(path);
-#endif
+        if(!verification_cache::no_journals(path))
+            fail(SQLITE_CANTOPEN,"This filename may have recovery files. Choose a different filename.");
+        exclusive_file(path);
     }
     impl->lock->bind_file();
     const bool clean_input=verification_cache::no_journals(path);
+    if(create && !clean_input)fail(SQLITE_CANTOPEN,"This filename may have recovery files. Choose a different filename.");
 #ifdef _WIN32
     const auto filename=win::sqlite_filename(path);
     ok(sqlite3_open_v2(filename.c_str(), &impl->db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW, nullptr));
@@ -1456,7 +1429,9 @@ ImportStore ImportStore::create(const std::filesystem::path& path,std::string_vi
     safe_text(name); if(name.empty()) fail(SQLITE_MISUSE,"Account name is required"); iso_date(today);
     // New accounts must use current selection; persisted definitions remain readable.
     if (Currency(currency.code())!=currency) fail(SQLITE_MISUSE,"Currency cannot be selected for a new account");
-    auto store=connect(path,password,true,nullptr,overwrite);
+    if(options.default_categories)app::check_starter_account_name(name);
+    if(overwrite)fail(SQLITE_CANTOPEN,"New files need an unused filename. Choose a different filename.");
+    auto store=connect(path,password,true);
     Atomic a(store.impl_->db);
     Statement s(store.impl_->db,"INSERT INTO account VALUES(1,?,?,?,0,0,0,0)"); s.text(1,name); s.text(2,currency.definition_id()); s.text(3,today); s.done();
     Statement receipt(store.impl_->db,"INSERT INTO account_creations VALUES(1,?,?,?)");
@@ -1529,15 +1504,18 @@ std::vector<reports::Entry> ImportStore::report_entries(const std::vector<std::i
         for(const auto& row:current_ledger()){
             context.checkpoint();
             for(const auto& allocation:row.draft.transaction.allocations()){
-                auto found=namedCategories.find(allocation.category);
-                if(found==namedCategories.end()){
-                    bool transfer=qif::transfer_destination(allocation.category).has_value();std::string category;
-                    for(const auto& alias:aliases)if(app::account_name_matches(alias.name,allocation.category))transfer=true;
-                    if(!allocation.category.empty() && !transfer)for(const auto& c:catalog.categories)if(!c.deleted && app::category_name_matches(c.name,allocation.category)){category=c.identity;break;}
-                    found=namedCategories.emplace(allocation.category,std::make_pair(transfer,category)).first;
+                bool transfer=transferAllocations.contains({row.identity.batch,row.identity.ordinal,allocation.identity});
+                std::string category;
+                if(!transfer && allocation.category_binding)category=allocation.category_binding->identity;
+                if(!transfer && allocation.needs_name_resolution()) {
+                    auto found=namedCategories.find(allocation.category);
+                    if(found==namedCategories.end()){
+                        transfer=qif::transfer_destination(allocation.category).has_value();
+                        for(const auto& alias:aliases)if(app::account_name_matches(alias.name,allocation.category))transfer=true;
+                        if(!transfer)for(const auto& c:catalog.categories)if(!c.deleted && app::category_name_matches(c.name,allocation.category)){category=c.identity;break;}
+                        namedCategories.emplace(allocation.category,std::make_pair(transfer,category));
+                    } else std::tie(transfer,category)=found->second;
                 }
-                const bool transfer=found->second.first || transferAllocations.contains({row.identity.batch,row.identity.ordinal,allocation.identity});
-                const auto category=allocation.category_binding?allocation.category_binding->identity:found->second.second;
                 result.push_back({id,account->name,row.identity.batch,allocation.identity,row.draft.date,row.draft.payee,allocation.memo,category,row.identity.ordinal,allocation.amount,transfer,row.committed});
             }
         }
@@ -1674,10 +1652,10 @@ app::Account ImportStore::create_account(std::int64_t id,std::string_view name,c
     finish([&]{transaction.commit();},true);return account_by_id(id);
 }
 ImportStore ImportStore::open_cached(const std::filesystem::path& path,std::string_view password,const std::filesystem::path& cache,const app::OperationContext* context) {
-    return connect(path,password,false,context,false,cache);
+    return connect(path,password,false,context,cache);
 }
 void ImportStore::probe(const std::filesystem::path& path,std::string_view password,const app::OperationContext* context) {
-    (void)connect(path,password,false,context,false,{},false);
+    (void)connect(path,password,false,context,{},false);
 }
 void ImportStore::certify(const std::filesystem::path& cache,const app::OperationContext* context) {
     (void)cache;
@@ -2648,14 +2626,14 @@ void ImportStore::verify(const app::OperationContext* context) const {
     }
     {diag::Span phaseSpan(diag::Code::accounts);verify_account_commands(context);}
     {diag::Span phaseSpan(diag::Code::groups);verify_import_groups(context);}
-    const auto acceptance_check=std::string("SELECT 1 FROM batches b WHERE parser NOT IN('bank-v6','bank-v7','ofx-sgml-1','ofx-xml-2','manual-v1') OR (state=1 AND NOT EXISTS(SELECT 1 FROM operations o WHERE o.batch=b.id)) ")
+    const auto acceptance_check=std::string("SELECT 1 FROM batches b WHERE parser NOT IN('bank-v6','bank-v7','ofx-sgml-1','ofx-sgml-2','ofx-xml-2','ofx-xml-3','manual-v1') OR (state=1 AND NOT EXISTS(SELECT 1 FROM operations o WHERE o.batch=b.id)) ")
         +"OR revision!=(SELECT max(revision) FROM events WHERE batch=b.id) OR (SELECT count(*) FROM events e JOIN history_order h ON h.batch=e.batch AND h.event_revision=e.revision WHERE e.batch=b.id AND h.sequence>(SELECT history_cut FROM document_session)) != b.revision-coalesce((SELECT max(e.revision) FROM events e JOIN history_order h ON h.batch=e.batch AND h.event_revision=e.revision WHERE e.batch=b.id AND h.sequence<=(SELECT history_cut FROM document_session)),-1) "
         +"UNION ALL SELECT 2 FROM versions v JOIN batches b ON b.id=v.batch WHERE v.revision>b.revision "
         +"UNION ALL SELECT 3 FROM sources s WHERE NOT EXISTS(SELECT 1 FROM batches b WHERE b.source_id=s.id) "
         +"UNION ALL SELECT 4 FROM account a WHERE frozen!="+acceptance_frozen_predicate("a");
     Statement invalid(impl_->db,acceptance_check.c_str());
     if(invalid.row()){const auto code=invalid.integer(0);fail(SQLITE_CORRUPT,code==1?"Import revision history is inconsistent":code==2?"Transaction revision exceeds its import":code==3?"Import source has no owner":"Account acceptance state is inconsistent");}
-    Statement headers(impl_->db,"SELECT 1 FROM sources s WHERE NOT EXISTS(SELECT 1 FROM source_headers h WHERE h.source_id=s.id) UNION ALL SELECT 1 FROM batches b JOIN source_headers h ON h.source_id=b.source_id WHERE NOT ((b.parser='manual-v1' AND h.format='manual' AND h.grammar='manual') OR (b.parser IN('bank-v6','bank-v7') AND h.format='qif' AND h.grammar='qif') OR (b.parser='ofx-sgml-1' AND h.grammar='ofx-sgml' AND h.format IN('ofx','qfx','qbo','aso')) OR (b.parser='ofx-xml-2' AND h.grammar='ofx-xml' AND h.format IN('ofx','qfx','qbo','aso')))");
+    Statement headers(impl_->db,"SELECT 1 FROM sources s WHERE NOT EXISTS(SELECT 1 FROM source_headers h WHERE h.source_id=s.id) UNION ALL SELECT 1 FROM batches b JOIN source_headers h ON h.source_id=b.source_id WHERE NOT ((b.parser='manual-v1' AND h.format='manual' AND h.grammar='manual') OR (b.parser IN('bank-v6','bank-v7') AND h.format='qif' AND h.grammar='qif') OR (b.parser IN('ofx-sgml-1','ofx-sgml-2') AND h.grammar='ofx-sgml' AND h.format IN('ofx','qfx','qbo','aso')) OR (b.parser IN('ofx-xml-2','ofx-xml-3') AND h.grammar='ofx-xml' AND h.format IN('ofx','qfx','qbo','aso')))");
     if(headers.row()) fail(SQLITE_CORRUPT,"Source evidence does not match its import");
     Statement manual_history(impl_->db,"SELECT 1 FROM batches b LEFT JOIN manual_creations m ON m.batch=b.id WHERE (b.parser='manual-v1')!=(m.batch IS NOT NULL) OR (m.batch IS NOT NULL AND m.generation>(SELECT revision FROM mutation_generation WHERE singleton=1))");
     if(manual_history.row())fail(SQLITE_CORRUPT,"Manual creation history is inconsistent");

@@ -184,6 +184,88 @@ private slots:
         auto names=ImportStore::create(dir.filePath("names").toStdString(),"test","One\tAccount",cad,"2026-01-01");names.create_account(2,"One Account",cad,"2026-01-01");
         QVERIFY_THROWS_EXCEPTION(std::exception,app::export_qif(names,{{1,"2026-01-01","2026-01-01"},{2,"2026-01-01","2026-01-01"}},false,true,context));
     }
+    void categoryIdentitySurvivesAccountNameReuse(){
+        QTemporaryDir dir;
+        const Currency cad("CAD");
+        const auto path=dir.filePath("doc").toStdString();
+        app::OperationContext context;
+        const reports::Definition report{"report","Spending","bar",{1},{"travel"},{{"this_year"}}};
+        const auto checkSpending=[&](ImportStore& store){
+            const auto result=reports::calculate(report,"2026-06-01",store.report_entries({1},context),{{"travel","Trips"}},{cad});
+            QCOMPARE(result.currencies.front().totals.front().amount.units(),std::int64_t(6000));
+            QCOMPARE(result.currencies.front().totals.front().entries.size(),std::size_t(2));
+            for(const auto& entry:result.entries){
+                QCOMPARE(entry.category,std::string("travel"));QVERIFY(!entry.transfer);
+            }
+            for(bool categories:{true,false}){
+                const auto output=app::export_qif(store,{{1,"2026-01-01","2026-01-31"}},categories,false,context);
+                QVERIFY(output.find("Travel")==std::string::npos);
+                const auto doc=qif::index_document(output);QVERIFY(!doc.diagnostic);
+                const auto parsed=qif::parse_account(output,doc,0,qif::DateOrder::mdy,cad);
+                QVERIFY(parsed.valid());QCOMPARE(parsed.records.size(),std::size_t(2));
+                for(const auto& record:parsed.records)
+                    QCOMPARE(record.source_allocations.front().category,std::string(categories?"Trips":""));
+            }
+        };
+        {
+            auto store=ImportStore::create(path,"test","Checking",cad,"2026-01-01");
+            category(store,"travel","Travel");
+            const auto importRows=[&](const std::string& id,std::int64_t account,const std::string& bytes){
+                app::OperationContext capture,resume;
+                store.prepare_import_group(id,bytes,qif::DateOrder::mdy,{{0,account,{}}},capture);
+                store.resume_import_group(id,resume);
+                QVERIFY(store.missing_import_categories().empty());
+            };
+            importRows("accepted",1,"D1/1/2026\nT-40\nPTrip one\nLTravel\n^\n");
+            store.accept_all("first-accept");
+            importRows("pending",1,"D1/2/2026\nT-20\nPTrip two\nLTravel\n^\n");
+            store.apply_category_change("rename",{app::CategoryAction::rename,"travel","Trips",""},store.category_catalog().revision);
+            store.create_account(2,"Travel",cad,"2026-01-01");
+            store.select_account(1);
+            QVERIFY(store.acceptance_review().warnings.empty());
+            checkSpending(store);
+            importRows("later",2,"D1/2/2026\nT20\nPIndependent deposit\n^\n");
+            store.select_account(2);
+            QCOMPARE(store.current_ledger().size(),std::size_t(1));
+            QCOMPARE(store.balance().units(),std::int64_t(2000));
+            QVERIFY(store.transfers().empty());
+            QVERIFY(store.review_sheet().questions.empty());
+            store.select_account(1);
+            QCOMPARE(store.row({"pending-account-0",0}).source.source_allocations.front().category,std::string("Travel"));
+            store.accept_all("second-accept");store.certify({});
+        }
+        auto reopened=ImportStore::open(path,"test");reopened.select_account(1);checkSpending(reopened);reopened.certify({});
+    }
+    void qifUnrepresentableNames(){
+        QTemporaryDir dir;const Currency cad("CAD");
+        auto store=ImportStore::create(dir.filePath("names").toStdString(),"test","Checking",cad,"2026-01-01");
+        category(store,"phone","Phone");category(store,"mobile","Phone/Mobile");
+        app::OperationContext capture,resume,context;
+        const std::string bytes="!Type:Cat\nNPhone/Mobile\nE\n^\n!Type:Bank\nD1/1/2026\nT-1\nLPhone\n^\nD1/2/2026\nT-2\nLPhone/Mobile\n^\n";
+        store.prepare_import_group("phones",bytes,qif::DateOrder::mdy,{{0,1,{}}},capture);
+        store.resume_import_group("phones",resume);
+        const std::vector<app::QifExportRange> all{{1,"2026-01-01","2026-01-31"}};
+        try {app::export_qif(store,all,true,false,context);QFAIL("Ambiguous categories exported");}
+        catch(const std::invalid_argument& error) {
+            const auto message=QString::fromUtf8(error.what());
+            QVERIFY(message.contains("“Phone”"));QVERIFY(message.contains("“Phone/Mobile”"));
+        }
+        QVERIFY(app::export_qif(store,all,false,false,context).find("Phone")==std::string::npos);
+        const auto mobile=app::export_qif(store,{{1,"2026-01-02","2026-01-02"}},true,false,context);
+        const auto doc=qif::index_document(mobile);QVERIFY(!doc.diagnostic);
+        const auto parsed=qif::parse_account(mobile,doc,0,qif::DateOrder::mdy,cad);QVERIFY(parsed.valid());
+        QCOMPARE(parsed.records.front().source_allocations.front().category,std::string("Phone/Mobile"));
+        store.create_account(2,"Joint/House",cad,"2026-01-01");store.select_account(1);
+        store.ingest("payment","D1/3/2026\nT-5\nPPayment\n^\n",qif::DateOrder::mdy);
+        app::TransferRequest request{};request.action=app::TransferAction::from_draft;request.link="link";
+        request.origin=imports::Occurrence{"payment",0};request.allocation=store.row(*request.origin).draft->transaction.allocations().front().identity;
+        request.destination=2;request.expected_sequence=store.transfer_sequence();store.apply_transfer("transfer-create",request);
+        store.select_account(2);
+        try {app::export_qif(store,all,false,false,context);QFAIL("Invalid transfer name exported");}
+        catch(const std::invalid_argument& error){QVERIFY(QString::fromUtf8(error.what()).contains("Joint/House"));}
+        QCOMPARE(store.account().identity,std::int64_t(2));
+        QVERIFY(!app::export_qif(store,{{1,"2026-01-01","2026-01-02"}},false,false,context).empty());
+    }
     void qifContents(){
         QTemporaryDir dir;const Currency cad("CAD");auto store=ImportStore::create(dir.filePath("doc").toStdString(),"test","Checking",cad,"2026-01-01");store.opening(0,"2026-01-01",Money(10000,cad));category(store,"food","Food");category(store,"unused","Unused private category");
         store.ingest("before","D1/1/2026\nT-10\nPBefore\n^\n",qif::DateOrder::dmy);store.accept_all("accept");
@@ -197,6 +279,18 @@ private slots:
         store.create_account(2,"Savings",cad,"2026-01-01");store.select_account(1);store.ingest("transfer","D3/1/2026\nT-5\nPTransfer\nL[Old Savings export]\n^\n",qif::DateOrder::dmy);auto transfer=store.row({"transfer",0});app::TransferRequest request{};request.action=app::TransferAction::from_draft;request.link="link";request.origin=imports::Occurrence{"transfer",0};request.allocation=transfer.draft->transaction.allocations()[0].identity;request.destination=2;request.expected_sequence=store.transfer_sequence();store.apply_transfer("transfer-create",request);
         const auto withTransfer=app::export_qif(store,{{1,"2026-01-01","2026-01-03"},{2,"2026-01-01","2026-01-03"}},false,false,context);QVERIFY(withTransfer.find("L[Savings]")!=std::string::npos);QVERIFY(withTransfer.find("L[Checking]")!=std::string::npos);QCOMPARE(store.account().identity,std::int64_t(1));
         const auto full=app::export_qif(store,{{1,"2026-01-01","2026-01-03"},{2,"2026-01-01","2026-01-03"}},true,true,context);
+        store.create_account(3,"Unrelated",cad,"2026-01-01");store.select_account(3);
+        const std::vector<app::QifExportRange> both{{1,"2026-01-01","2026-01-03"},{2,"2026-01-01","2026-01-03"}};
+        QCOMPARE(app::export_qif(store,both,false,false,context),withTransfer);
+        QCOMPARE(app::export_qif(store,both,true,true,context),full);
+        for(const auto& range:both){
+            const auto output=app::export_qif(store,{{range.account,"2026-01-03","2026-01-03"}},false,false,context);
+            const auto index=qif::index_document(output);QVERIFY(!index.diagnostic);
+            const auto transferOnly=qif::parse_account(output,index,0,qif::DateOrder::mdy,cad);
+            QVERIFY(transferOnly.valid());QCOMPARE(transferOnly.records.size(),std::size_t(1));
+            QCOMPARE(transferOnly.records.front().source_allocations.front().category,std::string(range.account==1?"[Savings]":"[Checking]"));
+        }
+        QCOMPARE(store.account().identity,std::int64_t(3));store.select_account(1);
         auto restored=ImportStore::create(dir.filePath("qif-restored").toStdString(),"test","Unused",cad,"2026-01-01");
         app::OperationContext capture,resume,resolve;
         restored.prepare_import_group("qif-roundtrip",full,qif::DateOrder::mdy,{{0,2,app::AccountCreation{2,"Checking",cad,"2026-01-01"},true},{1,3,app::AccountCreation{3,"Savings",cad,"2026-01-01"},true}},capture);
@@ -209,6 +303,84 @@ private slots:
         auto archived=ImportStore::create(dir.filePath("archived").toStdString(),"test","Archived",cad,"2026-01-01");archived.archive_account("archive");archived.release_account_selection();QVERIFY(!archived.account_selected());
         const auto choices=app::qif_export_accounts(archived,context);QCOMPARE(choices.size(),std::size_t(1));QVERIFY(choices.front().account.archived);QVERIFY(!archived.account_selected());
         QVERIFY(!app::export_qif(archived,{{1,"2026-01-01","2026-01-01"}},true,true,context).empty());QVERIFY(!archived.account_selected());
+    }
+    void openEditorKeepsImportedDefinitions_data(){
+        QTest::addColumn<bool>("rulesPage");
+        QTest::addColumn<bool>("dirty");
+        QTest::newRow("reports")<<false<<false;
+        QTest::newRow("rules")<<true<<false;
+        QTest::newRow("reports-unsaved")<<false<<true;
+        QTest::newRow("rules-unsaved")<<true<<true;
+    }
+    void openEditorKeepsImportedDefinitions(){
+        QFETCH(bool,rulesPage);QFETCH(bool,dirty);
+        QSettings().clear();QTemporaryDir dir;
+        const auto path=dir.filePath("document");
+        const auto input=dir.filePath("definitions.ispentit.json");
+        {
+            auto source=ImportStore::create(dir.filePath("source").toStdString(),"test","Checking",Currency("CAD"),"2026-01-01");
+            if(rulesPage && !source.rules_supported())QSKIP("Rules are disabled in this build.");
+            definitions(source);
+            QFile file(input);QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(ex::encode(source,source.rules_supported(),true,true));
+        }
+        ImportModel model(document_gateway());QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("workflow",&model);
+        engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));QVERIFY(!engine.rootObjects().isEmpty());
+        auto* root=qobject_cast<QQuickWindow*>(engine.rootObjects().front());QVERIFY(root);
+        const auto find=[&](const char* name)->QObject*{
+            if(auto* item=root->findChild<QObject*>(name))return item;
+            return visual(root->contentItem(),QString::fromLatin1(name));
+        };
+        const auto click=[&](const char* name){
+            auto* item=find(name);
+            return item && item->property("visible").toBool() && item->property("enabled").toBool() && QMetaObject::invokeMethod(item,"clicked");
+        };
+        const auto importDefinitions=[&]{
+            run(model,"exchange_read",{{"path",input}});
+            QVERIFY(click("definitionImportSave"));QTRY_VERIFY(!model.busy());
+            QVERIFY2(model.error().isEmpty(),qPrintable(model.error()));
+            QVERIFY(QMetaObject::invokeMethod(find("exchangeResultDialog"),"close"));
+        };
+        const auto saved=[&]{return model.state().value(rulesPage?"rules":"reports").toList();};
+        const auto rename=[&]{
+            auto* field=find(rulesPage?"ruleLabel":"reportName");QVERIFY(field);
+            QVERIFY(field->setProperty("text","Local change"));QVERIFY(QMetaObject::invokeMethod(field,"textEdited"));
+        };
+        const auto remove=[&]{
+            QVERIFY(click(rulesPage?"deleteRule_0":"deleteReport"));
+            QVERIFY(click(rulesPage?"confirmDeleteRule":"confirmDeleteReport"));QTRY_VERIFY(!model.busy());
+        };
+        run(model,"create",{{"path",path},{"protected",false},{"name","Checking"},{"currency","CAD"}});
+        importDefinitions();QCOMPARE(saved().size(),1);
+        QVERIFY(click(rulesPage?"rulesNavigation":"reportsNavigation"));QTRY_VERIFY(!model.busy());
+        if(rulesPage)QVERIFY(click("openRule_0"));
+        if(dirty)rename();
+        importDefinitions();QCOMPARE(saved().size(),2);
+        const auto added=saved().last();
+        const auto revision=model.state().value(rulesPage?"ruleRevision":"reportRevision");
+        QCOMPARE(rulesPage?root->property("ruleIndex").toInt():find("reportsWorkspace")->property("selectedIndex").toInt(),0);
+        if(dirty){
+            QVERIFY(find(rulesPage?"ruleConflict":"reportConflict")->property("visible").toBool());
+            QCOMPARE(find(rulesPage?"ruleLabel":"reportName")->property("text").toString(),"Local change");
+            QVERIFY(click(rulesPage?"saveRules":"saveReport"));QTRY_VERIFY(!model.busy());
+            QVERIFY(model.error().contains("changed"));
+            if(rulesPage){
+                QVERIFY(click("applyRules"));QTRY_VERIFY(!model.busy());QVERIFY(model.error().contains("Rules changed"));
+            }
+            remove();QVERIFY(model.error().contains("changed"));
+            QCOMPARE(model.state().value(rulesPage?"ruleRevision":"reportRevision"),revision);
+            QCOMPARE(saved().size(),2);QCOMPARE(saved().last(),added);
+            QVERIFY(click(rulesPage?"discardRules":"discardReport"));
+        }
+        rename();QVERIFY(click(rulesPage?"saveRules":"saveReport"));QTRY_VERIFY(!model.busy());
+        QVERIFY2(model.error().isEmpty(),qPrintable(model.error()));
+        QCOMPARE(saved().size(),2);QCOMPARE(saved().last(),added);
+        QCOMPARE(saved().first().toMap().value(rulesPage?"label":"name").toString(),"Local change");
+        remove();QVERIFY2(model.error().isEmpty(),qPrintable(model.error()));
+        QCOMPARE(saved(),QVariantList{added});
+        run(model,"close");run(model,"open",{{"path",path}});
+        QCOMPARE(saved(),QVariantList{added});run(model,"close");
     }
     void menuAndDialogs(){
         QSettings().clear();QTemporaryDir dir;ImportModel model(document_gateway());QQmlApplicationEngine engine;QSignalSpy warnings(&engine,&QQmlEngine::warnings);engine.rootContext()->setContextProperty("workflow",&model);engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));QVERIFY(!engine.rootObjects().empty());auto* root=engine.rootObjects().front();

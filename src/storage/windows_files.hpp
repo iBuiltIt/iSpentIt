@@ -152,12 +152,14 @@ inline bool is_single_regular_file(const std::filesystem::path& path) {
     close_handle(handle);
     return id && !id->directory && !id->reparse && id->links == 1;
 }
-inline bool path_exists(const std::filesystem::path& path) {
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
-}
+
 inline FileResult exclusive_file(const std::filesystem::path& path) {
     const HANDLE handle = open_nofollow(path, GENERIC_READ | GENERIC_WRITE | READ_CONTROL | WRITE_DAC, 0, CREATE_NEW, 0);
-    if (handle == INVALID_HANDLE_VALUE) return {SQLITE_CANTOPEN, "Cannot create new storage file exclusively"};
+    if (handle == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        return {SQLITE_CANTOPEN, error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS ?
+            "That file already exists. Choose a different filename." : "Cannot create the file. Check the folder and try again."};
+    }
     const auto id = identify(handle);
     const bool secured = id && !id->reparse && !id->directory && set_owner_only(handle);
     const BOOL closed = CloseHandle(handle);
@@ -212,34 +214,7 @@ inline FileResult acquire_lock(const std::filesystem::path& path, FileLock& lock
     lock.handle = handle;
     return {};
 }
-inline FileResult remove_if_present(const std::filesystem::path& path) {
-    if (DeleteFileW(path.c_str())) return {};
-    const DWORD error = GetLastError();
-    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return {};
-    return {SQLITE_IOERR_DELETE, "Cannot remove the old dataset journal"};
-}
-inline FileResult truncate_owned_regular(const std::filesystem::path& path) {
-    const HANDLE probe = open_nofollow(path, FILE_READ_ATTRIBUTES | READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, 0);
-    if (probe == INVALID_HANDLE_VALUE) return {SQLITE_CANTOPEN, "Cannot overwrite dataset"};
-    const auto before = identify(probe);
-    close_handle(probe);
-    if (!before || before->directory || before->reparse || before->links != 1) return {SQLITE_IOERR, "Cannot overwrite dataset"};
-    const HANDLE handle = open_nofollow(path, GENERIC_READ | GENERIC_WRITE | READ_CONTROL | WRITE_DAC, 0, OPEN_EXISTING, 0);
-    if (handle == INVALID_HANDLE_VALUE) return {SQLITE_CANTOPEN, "Cannot overwrite dataset"};
-    const auto opened = identify(handle);
-    if (!opened || !(*opened == *before) || opened->links != 1 || opened->reparse || opened->directory || !set_owner_only(handle)) {
-        close_handle(handle);
-        return {SQLITE_IOERR, "Cannot overwrite dataset"};
-    }
-    if (SetFilePointer(handle, 0, nullptr, FILE_BEGIN) == INVALID_SET_FILE_POINTER || !SetEndOfFile(handle)) {
-        close_handle(handle);
-        return {SQLITE_IOERR, "Cannot overwrite dataset"};
-    }
-    const BOOL flushed = FlushFileBuffers(handle);
-    const BOOL closed = CloseHandle(handle);
-    if (!flushed || !closed) return {SQLITE_IOERR, "Dataset replacement could not be completed"};
-    return {};
-}
+
 inline FileResult publish_link(const std::filesystem::path& candidate, const std::filesystem::path& destination, const char* message) {
     if (!CreateHardLinkW(destination.c_str(), candidate.c_str(), nullptr)) return {SQLITE_CANTOPEN, message};
     return {};

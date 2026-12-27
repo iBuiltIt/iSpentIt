@@ -65,8 +65,18 @@ scroll together, with the Category column pinned on the left. Chart scrolling
 is independent of the table.
 
 Drill-down reuses the ledger editor over the contributing transaction
-identities, with the account and the included amount. Saved edits and Undo
-refresh the report. Reopening uses current membership. Change category, Rename payee, Set memo, and choosing an account apply to the
+identities, with the account and the included amount. Refresh after a saved
+edit, applying rules, Undo or Redo adds all current contributors, including
+transactions from accounts absent when the amount opened. A transaction that
+remains in the ledger but leaves the result stays visible with zero contribution.
+With search cleared, the signed **In report** amounts reconcile to the cell.
+Reopening uses current membership. If recalculation fails, show the refresh
+error and withhold the total and transaction list until a new result is available.
+A report can show transactions from archived
+accounts when no account is selected. They remain read-only. Back restores the
+empty selection.
+
+Change category, Rename payee, Set memo, and choosing an account apply to the
 whole selection in one save, including rows from several accounts. One Undo
 reverses that selection. Choosing an account gives each transaction its own
 opposite posting in that account. A row already in the chosen account, or a
@@ -92,6 +102,13 @@ Empty Reports offers New report. One new draft at a time. The selected
 definition owns Duplicate and Delete. Delete report… is a named confirmation
 and saves only that removal. Unrelated drafts remain. After deletion, select
 the existing new draft first.
+
+The editor keeps the saved list's revision with its working copy. Save,
+Save and show, Save all changes and Delete require that revision. A
+[definitions import](file-exchange.md) refreshes a clean list and keeps
+the selected report by identity. If saved reports changed while edits were
+pending, the editor keeps the drafts, explains the conflict and refuses
+to overwrite the saved list. Discarding all edits loads the current list.
 
 Each row has one Show report or Save and show action. Leaving with unsaved
 report edits offers Save all changes, Discard all changes, or Cancel, and that

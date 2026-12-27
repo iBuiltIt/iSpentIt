@@ -7,6 +7,8 @@ namespace ispentit::app {
 bool category_name_matches(std::string_view name, std::string_view selected, bool include_children=false);
 // Unicode caseless account-name matching without category syntax restrictions.
 bool account_name_matches(std::string_view, std::string_view);
+const std::vector<std::string>& starter_category_names();
+void check_starter_account_name(std::string_view);
 enum class CategoryAction { create, rename, move, archive, unarchive, erase, set_income };
 struct CategoryCatalog { std::int64_t revision;std::vector<CategoryDefinition> categories;
     // Immutable creation catalog revision; later edits do not change this order.

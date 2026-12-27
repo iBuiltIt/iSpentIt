@@ -25,6 +25,101 @@ class ReportUiTests:public QObject {
 private slots:
     void initTestCase(){QCoreApplication::setOrganizationName("iSpentItReportsTests");QCoreApplication::setApplicationName("Reports");QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settings.path());}
     void init(){QSettings().clear();}
+    void incomingDrillContributor_data() {
+        QTest::addColumn<bool>("overflow");
+        QTest::newRow("reconciled")<<false;
+        QTest::newRow("refresh-overflow")<<true;
+    }
+    void incomingDrillContributor() {
+        QFETCH(bool,overflow);
+        QTemporaryDir dir;ImportModel model(storage::document_gateway());
+        run(model,"create",{{"path",dir.filePath("doc")},{"protected",false},{"name","Daily"},{"currency","CAD"}});
+        auto add=[&](const QString& id,const QByteArray& amount){
+            QFile file(dir.filePath(id+".qif"));QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("D2026-01-02\nT-"+amount+"\nPPurchase\n^\n");file.close();
+            run(model,"import",{{"path",file.fileName()},{"account",id}});
+        };
+        add("1",overflow?"60000000000000000":"10");
+        run(model,"create_account",{{"id","2"},{"name","Household"},{"currency","CAD"},{"date","2026-01-01"}});
+        add("2",overflow?"50000000000000000":"20");
+        const auto second=model.state().value("selected").toMap().value("batch").toString();
+        run(model,"inspect",{{"batch",second},{"ordinal",0}});
+        auto edit=model.state().value("selected").toMap().value("draft").toMap();
+        edit["date"]="2026-02-02";run(model,"save",edit);
+        run(model,"select_account",{{"id","1"}});
+        const QVariantMap definition{{"id","spending"},{"name","January"},{"accounts",QVariantList{"1","2"}},
+            {"categories",QVariantList{""}},{"periods",QVariantList{QVariantMap{{"preset","custom"},{"start","2026-01-01"},{"end","2026-01-31"}}}}};
+        run(model,"report_save",{{"revision",model.state().value("reportRevision")},{"reports",QVariantList{definition}}});
+        run(model,"report_show",{{"id","spending"}});
+        run(model,"report_drill",{{"currency",0},{"period",0},{"row",0}});
+        auto details=[&]{return model.state().value("reportDetails").toMap();};
+        QCOMPARE(model.rowCount(),1);
+        const auto firstTotal=details().value("total").toString();
+        QVERIFY(!firstTotal.isEmpty());
+        run(model,"undo_action",model.state().value("actionUndo").toMap());
+        if(overflow){
+            QVERIFY(!details().value("refreshError").toString().isEmpty());
+            QVERIFY(!details().contains("total"));QVERIFY(!details().contains("rows"));
+            QCOMPARE(model.rowCount(),0);
+            run(model,"redo_action",model.state().value("actionRedo").toMap());
+            QVERIFY(!details().contains("refreshError"));
+            QCOMPARE(details().value("total").toString(),firstTotal);
+            QCOMPARE(model.rowCount(),1);
+            return;
+        }
+        QCOMPARE(firstTotal,"10.00");
+        QCOMPARE(model.rowCount(),2);QCOMPARE(details().value("total").toString(),"30.00");
+        QCOMPARE(details().value("rows").toList().size(),2);
+        const auto row=model.occurrenceIndex(second,0);QVERIFY(row>=0);
+        QCOMPARE(model.rowRecord(row).value("reportIncluded").toString(),"20.00");
+        QCOMPARE(model.rowRecord(1-row).value("reportIncluded").toString(),"10.00");
+        run(model,"query",{{"filter","30.00"}});QCOMPARE(model.rowCount(),0);
+        run(model,"query",{{"filter","Household regex:\"^20[.]00$\""}});QCOMPARE(model.rowCount(),1);
+        QCOMPARE(model.rowRecord(0).value("reportAccount").toString(),"Household");
+        run(model,"query",{{"filter",""}});QCOMPARE(model.rowCount(),2);
+        run(model,"redo_action",model.state().value("actionRedo").toMap());
+        QCOMPARE(model.rowCount(),2);QCOMPARE(details().value("total").toString(),"10.00");
+        QCOMPARE(details().value("rows").toList().size(),1);
+        QCOMPARE(model.rowRecord(model.occurrenceIndex(second,0)).value("reportIncluded").toString(),"0.00");
+        run(model,"undo_action",model.state().value("actionUndo").toMap());
+        QCOMPARE(model.rowCount(),2);QCOMPARE(details().value("total").toString(),"30.00");
+        // An import started from the drill switches to its own account ledger.
+        add("2","5");
+        QVERIFY(!model.state().value("reportLedgerActive").toBool());
+        QCOMPARE(model.state().value("accountId").toString(),"2");
+        QCOMPARE(model.state().value("selected").toMap().value("draft").toMap().value("total").toString(),"-5.00");
+    }
+    void archivedDrillRestoresNoAccount() {
+        QTemporaryDir dir;ImportModel model(storage::document_gateway());
+        run(model,"create",{{"path",dir.filePath("doc")},{"protected",false},{"name","Old card"},{"currency","CAD"}});
+        run(model,"opening",{{"date","2026-01-01"},{"amount","0.00"}});
+        QFile file(dir.filePath("card.qif"));QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("D2026-01-02\nT-1234.56\nPPurchase\n^\n");file.close();
+        run(model,"import",{{"path",file.fileName()},{"account","1"}});
+        run(model,"commit");
+        run(model,"amount_format",{{"enabled",true},{"style","dot-comma"}});
+        run(model,"query",{{"filter","1.234,56"}});QCOMPARE(model.rowCount(),1);
+        run(model,"query",{{"filter","1234.56"}});QCOMPARE(model.rowCount(),1);
+        run(model,"query",{{"filter",""}});
+        const QVariantMap definition{{"id","archive"},{"name","Old card"},{"accounts",QVariantList{"1"}},
+            {"categories",QVariantList{""}},{"periods",QVariantList{QVariantMap{{"preset","custom"},{"start","2026-01-01"},{"end","2026-01-31"}}}}};
+        run(model,"report_save",{{"revision",model.state().value("reportRevision")},{"reports",QVariantList{definition}}});
+        run(model,"close");run(model,"open",{{"path",dir.filePath("doc")}});
+        run(model,"archive_account");QVERIFY(!model.state().value("accountSelected").toBool());
+        run(model,"report_show",{{"id","archive"}});
+        run(model,"report_drill",{{"currency",0},{"period",0},{"row",-1}});
+        QCOMPARE(model.rowCount(),1);QVERIFY(model.state().value("readOnly").toBool());
+        QCOMPARE(model.rowRecord(0).value("reportIncluded").toString(),"1.234,56");
+        run(model,"query",{{"filter","1.234,56"}});QCOMPARE(model.rowCount(),1);
+        run(model,"query",{{"filter","source: Purchase"}});QCOMPARE(model.rowCount(),1);
+        run(model,"inspect",model.rowIdentity(0));QVERIFY(model.state().value("readOnly").toBool());
+        run(model,"report_leave");QVERIFY(!model.state().value("accountSelected").toBool());
+        QCOMPARE(model.rowCount(),0);
+        run(model,"report_drill",{{"currency",0},{"period",0},{"row",-1}});
+        run(model,"select_account",{{"id","1"}});
+        QVERIFY(!model.state().value("reportLedgerActive").toBool());
+        QVERIFY(model.state().value("readOnly").toBool());
+    }
     void importedSplitKeyboardEditing_data() {
         QTest::addColumn<bool>("report");
         QTest::addColumn<bool>("accepted");
@@ -827,6 +922,53 @@ private slots:
         QTRY_VERIFY(!item("reportPeriodScrollBar")->isVisible());
         QCOMPARE(item("reportPeriodAmounts")->y(), item("reportPeriodHeadings")->height());
         QCOMPARE(warnings.size(), 0);
+    }
+    void navigateFromReportTransactions_data(){
+        QTest::addColumn<QString>("button");
+        QTest::addColumn<QString>("page");
+        QTest::addColumn<QString>("command");
+        QTest::newRow("history")<<"historyNavigation"<<"history"<<"history";
+        QTest::newRow("categories")<<"categoryNavigation"<<"categories"<<"category_list";
+        QTest::newRow("rules")<<"rulesNavigation"<<"rules"<<"rules_load";
+        QTest::newRow("reports")<<"reportsNavigation"<<"reports"<<"report_load";
+    }
+    void navigateFromReportTransactions(){
+        QFETCH(QString,button);QFETCH(QString,page);QFETCH(QString,command);
+        QTemporaryDir dir;ImportModel model(storage::document_gateway());QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("workflow",&model);engine.load(QUrl("qrc:/ispentit/ImportMain.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());auto* root=engine.rootObjects().first();
+        run(model,"create",{{"path",dir.filePath("document")},{"protected",false},{"name","Checking"},{"currency","CAD"}});
+        if(page=="rules" && !model.state().value("rulesSupported").toBool())QSKIP("Rules are disabled in this build.");
+        QFile input(dir.filePath("review.qif"));QVERIFY(input.open(QIODevice::WriteOnly));
+        input.write("D2026-01-01\nT-20.00\nPShop\n^\n");input.close();
+        run(model,"import",{{"path",input.fileName()},{"account","1"}});
+        const auto batch=model.state().value("selected").toMap().value("batch");
+        run(model,"set_memo_selection",{{"account","1"},{"generation",model.state().value("ledgerEditGeneration")},
+            {"selected",QVariantList{QVariantMap{{"batch",batch},{"ordinal",0}}}},{"memo","January"},{"overwriteMemo",true}});
+        const auto latest=model.state().value("actionUndo").toMap().value("id");
+        QVERIFY(!latest.toString().isEmpty());
+        QVERIFY(click(root,"reportsNavigation"));QTRY_VERIFY(!model.busy());
+        const QVariantMap report{{"id","spending"},{"name","January"},{"graph","bar"},{"accounts",QVariantList{"1"}},
+            {"categories",QVariantList{""}},{"periods",QVariantList{QVariantMap{{"preset","custom"},{"start","2026-01-01"},{"end","2026-01-31"}}}}};
+        run(model,"report_save",{{"revision",model.state().value("reportRevision")},{"reports",QVariantList{report}}});
+        auto* workspace=object(root,"reportsWorkspace");QVERIFY(workspace);QVERIFY(QMetaObject::invokeMethod(workspace,"load"));
+        run(model,"report_show",{{"id","spending"}});
+        run(model,"report_drill",{{"currency",0},{"period",0},{"row",0}});
+        QVERIFY(root->property("reportLedger").toBool());QVERIFY(!model.state().value("historyLoaded").toBool());
+        QSignalSpy completed(&model,&ImportModel::completed);
+        QVERIFY(click(root,qPrintable(button)));
+        QTRY_COMPARE(completed.size(),2);
+        QCOMPARE(completed[0][0].toString(),"report_leave");
+        QCOMPARE(completed[1][0].toString(),command);
+        QVERIFY2(model.error().isEmpty(),qPrintable(model.error()));
+        QCOMPARE(root->property("currentPage").toString(),page);QVERIFY(!root->property("reportLedger").toBool());
+        if(page=="reports")QCOMPARE(workspace->property("mode").toString(),"workspace");
+        if(page=="history"){
+            QVERIFY(root->property("historyReady").toBool());
+            QVERIFY(!object(root,"historyEmpty")->property("visible").toBool());
+            QVERIFY(object(root,"historyRow_0"));
+            QCOMPARE(model.state().value("history").toList().front().toMap().value("id"),latest);
+        }
     }
     void reportsAndCalendar(){
         QTemporaryDir dir;ImportModel model(storage::document_gateway());QQmlApplicationEngine engine;

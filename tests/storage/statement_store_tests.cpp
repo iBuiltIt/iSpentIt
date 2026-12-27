@@ -349,7 +349,38 @@ void grouped_bank_ids_on_clean_open() {
         s.verify();
     }
 }
+void transaction_integrity() {
+    Directory d;
+    const auto path=d.path/"doc";
+    const auto debit=txn("FIRST","20260201","-10.00");
+    auto ambiguous=txn("SECOND","20260202","-5.00");
+    ambiguous.insert(ambiguous.find("</STMTTRN>"),"<CURRENCY><CURSYM>USD<CURSYM>CAD</CURRENCY>\n");
+    const auto mixed=sgml(bank(debit+ambiguous));
+    {
+        auto s=create(path);
+        s.opening(0,"2026-01-01",Money(0,cad));
+        rejected([&]{capture(s,"nested",sgml(bank("<STMTTRN><TRNAMT>-1.00\n"+debit+"</STMTTRN>")),{{0,1,{}}});});
+        rejected([&]{capture(s,"empty",sgml(bank(debit+"<STMTTRN></STMTTRN>")),{{0,1,{}}});});
+        check(s.import_groups().empty() && s.batches().empty());
+        check(capture(s,"mixed",mixed,{{0,1,{}}}).parser==statements::parser_sgml);
+        materialize(s,"mixed");
+        check(s.batches().at(0).count==2);
+        const auto blocked=s.row({"mixed-account-0",1});
+        check(!blocked.draft && !blocked.source.original_amount && !blocked.source.repairable);
+        check(blocked.source.diagnostic && blocked.source.diagnostic->issue==qif::Issue::currency_mismatch);
+        rejected([&]{s.commit("mixed-account-0",revision(s,"mixed-account-0"),"blocked");});
+        s.verify();
+    }
+    {
+        auto s=ImportStore::open(path,password);
+        check(s.evidence("mixed-account-0")==mixed);
+        check(s.row({"mixed-account-0",0}).source.original_amount==Money(-1000,cad));
+        check(!s.row({"mixed-account-0",1}).source.original_amount);
+        s.verify();
+    }
+}
 void review() {
+    transaction_integrity();
     grouped_bank_ids_on_clean_open();
     const auto qif = std::string("D01/02/2026\nT-12.34\nPCoffee\n^\n");
     const auto overlap = sgml(bank(txn("FIT-1", "20260201120000.000[-5:EST]", "-12.34")));

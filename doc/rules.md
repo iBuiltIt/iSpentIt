@@ -53,7 +53,16 @@ reached the limit. See [Rules storage](durable-rules.md) for compatibility.
 One searchable list and one expanded editor. One new draft at a time. Save rule
 and Discard changes affect the selected definition. Leaving with outstanding
 edits offers Save all changes, Discard all changes, or Cancel. Save validates
-every outstanding edit and does not apply transactions.
+every outstanding edit and does not apply transactions. If validation fails,
+the prompt closes and the invalid draft opens with all edits retained.
+A missing category returns keyboard focus to Category.
+
+Each working list keeps the revision it was loaded from. Save, Delete,
+Save all changes and Save and apply require that exact revision. A
+[definitions import](file-exchange.md) refreshes a clean list and keeps
+the selected rule by identity. If saved rules changed while edits were
+pending, the editor keeps the drafts, explains the conflict and refuses
+to overwrite the saved list. Discarding all edits loads the current list.
 
 The Rules heading shows the total in the working list, including disabled
 rules and the new draft. Removed rules are separate. Positions start at 1.

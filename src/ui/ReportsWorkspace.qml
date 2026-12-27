@@ -27,6 +27,8 @@ Item {
     readonly property var state:workflow.state
     property var drafts:[]
     property var savedDefinitions:[]
+    property string savedRevision:""
+    readonly property bool savedReportsChanged: !!state.active && savedRevision!==state.reportRevision
     property int selectedIndex:-1
     property int generation:0
     property string mode:"workspace"
@@ -57,8 +59,16 @@ Item {
     function changed(index) {generation;if(index<0 || index>=drafts.length)return false;return JSON.stringify(drafts[index])!==JSON.stringify(savedDefinitions.find(r=>r.id===drafts[index].id))}
     onSelectedIndexChanged:{feedback="";if(root.visible && root.mode==="workspace")root.forceActiveFocus()}
     function touch(){generation++;feedback=""}
-    function load() {savedDefinitions=copy(state.reports||[]);drafts=copy(savedDefinitions);selectedIndex=Math.min(selectedIndex,drafts.length-1);if(selectedIndex<0 && drafts.length)selectedIndex=0;generation++}
-    function reset(){if(leaving)leaveHiding();drafts=[];savedDefinitions=[];selectedIndex=-1;mode="workspace";feedback="";leaving=false;leaveAction=null;showAfterSave="";deletingId="";deleteDialog.close();pdfDialog.close();generation++}
+    function load() {
+        const selectedId=current?current.id:""
+        savedRevision=state.reportRevision||""
+        savedDefinitions=copy(state.reports||[])
+        drafts=copy(savedDefinitions)
+        const index=drafts.findIndex(r=>r.id===selectedId)
+        selectedIndex=index>=0?index:(drafts.length?0:-1)
+        generation++
+    }
+    function reset(){if(leaving)leaveHiding();drafts=[];savedDefinitions=[];savedRevision="";selectedIndex=-1;mode="workspace";feedback="";leaving=false;leaveAction=null;showAfterSave="";deletingId="";deleteDialog.close();pdfDialog.close();generation++}
     function revealEditor(){Qt.callLater(function(){editorScroll.contentItem.contentY=Math.max(0,reportName.y+reportName.parent.y-editorScroll.height/4)})}
     function newReport(duplicate) {
         if(workflow.busy || state.readOnly)return
@@ -117,13 +127,14 @@ Item {
         savingAll=all;showAfterSave=show && current?current.id:""
         let image=all?copy(drafts):copy(savedDefinitions)
         if(!all && current){const index=image.findIndex(r=>r.id===current.id);if(index>=0)image[index]=copy(current);else image.push(copy(current))}
-        workflow.command("report_save",{revision:state.reportRevision,reports:image})
+        workflow.command("report_save",{revision:savedRevision,reports:image})
     }
     function discard() {
         if(!current)return
         const id=current.id;const original=savedDefinitions.find(r=>r.id===id);let next=copy(drafts)
         if(original)next[selectedIndex]=copy(original);else next.splice(selectedIndex,1)
         drafts=next;selectedIndex=Math.min(selectedIndex,drafts.length-1);touch()
+        if(!dirty && savedReportsChanged)load()
     }
     function deleteCurrent(){
         if(!current || currentNew || workflow.busy || state.readOnly)return
@@ -136,7 +147,7 @@ Item {
         if(workflow.busy || state.readOnly || !savedDefinitions.some(r=>r.id===deleteDialog.reportId))return
         deletingId=deleteDialog.reportId;savingAll=false;showAfterSave=""
         deleteDialog.close()
-        workflow.command("report_save",{revision:state.reportRevision,reports:copy(savedDefinitions.filter(r=>r.id!==deletingId))})
+        workflow.command("report_save",{revision:savedRevision,reports:copy(savedDefinitions.filter(r=>r.id!==deletingId))})
     }
     function show(index){selectedIndex=index;if(changed(index))save(false,true);else workflow.command("report_show",{id:current.id})}
     function requestLeave(action){leaveAction=action;leaving=true;leaveShown()}
@@ -147,11 +158,12 @@ Item {
         target:root.workflow
         function onCompleted(action,success){
             if(["create","open","unlock","close"].indexOf(action)>=0 && success){root.reset();if(root.state.active)root.load()}
-            if(action==="report_load" && success && !root.dirty)root.load()
+            if((action==="report_load" || action==="exchange_import") && success && !root.dirty)root.load()
             if(action==="report_save"){
                 if(!success){root.deletingId="";root.showAfterSave="";root.stay();return}
                 root.feedback=""
                 const saved=root.copy(root.state.reports||[])
+                root.savedRevision=root.state.reportRevision
                 let id=root.current?root.current.id:""
                 if(root.deletingId){
                     root.drafts=root.drafts.filter(r=>r.id!==root.deletingId)
@@ -172,7 +184,6 @@ Item {
                 root.mode=root.state.reportLedgerActive?"detail":"result"
             }
             if(action==="report_drill" && success)root.mode="detail"
-            if(action==="report_leave" && success)root.mode="result"
             if(success && (action==="select_account" || action==="create_account") && root.mode==="detail" && !root.state.reportLedgerActive)root.mode="result"
         }
     }
@@ -226,6 +237,11 @@ Item {
             Label {textFormat:Text.PlainText;text:root.mode==="workspace"?"Reports":root.mode==="detail"?"Report transactions":root.result.name||"Report";font.pixelSize:22;Layout.fillWidth:true;Layout.minimumWidth:80;elide:Text.ElideRight}
             Button {visible:root.mode==="result";text:"Refresh report";enabled:!root.workflow.busy;onClicked:root.workflow.command("report_show",{id:root.result.id})}
             Button {objectName:"saveReportPdf";visible:root.mode==="result";text:"Save as PDF…";enabled:root.canSavePdf;onClicked:root.savePdf()}
+        }
+        Label {
+            objectName:"reportConflict";visible:root.dirty && root.savedReportsChanged
+            text:"Reports changed. Copy any edits you want to keep, then discard your changes to load the saved reports."
+            Layout.fillWidth:true;wrapMode:Text.Wrap;color:reportTheme.error
         }
         ScrollView {
             id:editorScroll;objectName:"reportsEditorScroll";rightPadding:20;visible:root.mode==="workspace";Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;enabled:!root.workflow.busy && !deleteDialog.visible
@@ -472,8 +488,8 @@ Item {
             visible:root.mode==="detail";Layout.fillWidth:true;Layout.fillHeight:true
             Label {textFormat:Text.PlainText;text:(root.state.reportDetails||{}).title||"";font.pixelSize:18}
             Label {textFormat:Text.PlainText;text:(root.state.reportDetails||{}).period||""}
-            Label {textFormat:Text.PlainText;text:"Total: "+((root.state.reportDetails||{}).currency||"")+" "+((root.state.reportDetails||{}).total||"");font.bold:true}
-            Label {text:"Transactions opened from this report. Saved changes update the report; transactions remain here until you go back.";wrapMode:Text.Wrap;Layout.fillWidth:true}
+            Label {visible:!(root.state.reportDetails||{}).refreshError;textFormat:Text.PlainText;text:"Total: "+((root.state.reportDetails||{}).currency||"")+" "+((root.state.reportDetails||{}).total||"");font.bold:true}
+            Label {visible:!(root.state.reportDetails||{}).refreshError;text:"The list updates with the total. If a transaction no longer contributes, the In report column shows zero.";wrapMode:Text.Wrap;Layout.fillWidth:true}
             Label {visible:!!(root.state.reportDetails||{}).refreshError;text:(root.state.reportDetails||{}).refreshError||"";wrapMode:Text.Wrap;Layout.fillWidth:true}
             Item {id:detailLedgerHost;Layout.fillWidth:true;Layout.fillHeight:true}
 

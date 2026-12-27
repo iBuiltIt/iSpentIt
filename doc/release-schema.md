@@ -1,6 +1,6 @@
 # Release schema version 2
 
-Last updated: 2026-11-19
+Last updated: 2026-12-26
 
 The owner approved version 2 on 2026-11-18 for restoring merged transactions
 after acceptance. The application version is 1.0.8.
@@ -24,6 +24,10 @@ These are not the database schema number:
 - The QIF parser identity. New imports use `bank-v7`. Retained `bank-v6` imports
   keep their original interpretation. A build that supports only `bank-v6`
   refuses files containing `bank-v7` imports.
+- The [statement parser identities](statement-profile.md#admitted-messages).
+  New imports use `ofx-sgml-2` or `ofx-xml-3`. Existing `ofx-sgml-1` and
+  `ofx-xml-2` imports keep their original interpretation. Older builds cannot
+  verify files containing the new parser identities.
 - The iSpentIt export file, which is JSON version 1.
 - `manual-v1`.
 

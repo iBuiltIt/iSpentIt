@@ -297,9 +297,10 @@ private:
     std::optional<app::LedgerDraftUpdate> finish(const std::function<void()>&,bool compatible=false,bool import_state_unchanged=false,
                                                  const RetainedRowReads* retained=nullptr,const RetainedRowReads* duplicate=nullptr);
     void require_account_name(std::string_view,std::int64_t) const;
-    std::optional<std::string> transfer_name(std::string_view) const;
+    std::optional<std::string> source_transfer_name(std::string_view) const;
+    std::optional<std::string> transfer_name(const Allocation&) const;
     std::optional<std::pair<std::string,std::string>> automatic_link_allocations(const app::ReviewTransaction&,const app::ReviewTransaction&,const std::vector<app::TransferView>&,bool unique=true) const;
-    bool review_link_category(std::string_view,std::int64_t counterpart_account) const;
+    bool review_link_category(const Allocation&,std::int64_t counterpart_account) const;
     void require_qif_transfers(const imports::Occurrence&,const imports::DraftRow&,const std::set<std::tuple<std::string,std::size_t,std::string>>&) const;
     void resolve_group_transfers(std::string_view,const app::OperationContext&);
     app::ImportGroup import_group(std::string_view,bool stream_sources=false) const;
@@ -395,6 +396,6 @@ private:
     bool duplicate_source_still_matches(const app::RowView&,std::int64_t revision) const;
     struct GroupedRowReads;
     app::RowView load_row(const imports::Occurrence&, bool candidates, GroupedRowReads* = nullptr) const;
-    static ImportStore connect(const std::filesystem::path&,std::string_view,bool,const app::OperationContext* = nullptr,bool overwrite=false,const std::filesystem::path& cache={},bool activate=true);
+    static ImportStore connect(const std::filesystem::path&,std::string_view,bool,const app::OperationContext* = nullptr,const std::filesystem::path& cache={},bool activate=true);
 };
 } // namespace ispentit::storage

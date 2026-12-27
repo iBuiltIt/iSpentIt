@@ -36,7 +36,14 @@ A QIF, OFX, QFX, QBO, or ASO file can start the same import as **Import…**.
 An unnamed QIF file with no chosen account asks for a destination. A QIF
 source that already matches one account uses that account. Several source
 accounts open the mapping dialog. An ambiguous QIF date asks for the date
-order. OFX-family sources always open explicit account mapping.
+order. A first OFX-family import always asks for confirmation. A matching account
+name is only a suggestion. A [confirmed bank mapping](statement-profile.md#accounts-in-one-file)
+can be reused on later imports.
+
+After the last import question, the ledger opens the resulting account with
+its current search and transaction fields. Answering the category question
+refreshes those fields again. A statement that supplies its currency can create
+a new account even when every existing account is archived.
 
 ## What import does
 

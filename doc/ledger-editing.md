@@ -1,6 +1,6 @@
 # Ledger editing and session Undo
 
-Last updated: 2026-11-18
+Last updated: 2026-12-26
 
 Manual and imported postings share transfer assignment, explicit Link, editing,
 and Undo. Rules match imported fields. 
@@ -30,6 +30,9 @@ and Undo. Rules match imported fields.
 - Escape abandons the current, unaccepted buffer. Invalid input remains visible;
   it cannot replace saved values. Leaving an unaccepted buffer still offers
   Save / Discard / Stay. These choices concern that buffer, not previous saves.
+- A save identifies the transaction and revision loaded with the editor fields.
+  A change of transaction or revision requires reopening the transaction before
+  saving. This includes editing after import questions and category choices.
 - A split edit is accepted as a complete transaction. Intermediate split amounts
   may be inconsistent while typing, but acceptance requires exact reconciliation.
 - Cmd+Z / Ctrl+Z in a clean editor reverses accepted edits. The ledger has no
@@ -206,6 +209,14 @@ Existing category, transfer and financial validation still applies. Restore does
 not reverse Merge or acceptance, change the account, or recreate relationships
 outside the existing edit command. Generated entries without imported values
 cannot use Restore. Accepted edits retain normal history and session Undo.
+
+The editor and selection commands both resolve an imported ordinary category
+to an available category using the same case-insensitive match. They save its
+identity so category search and reports agree. If the name now identifies an
+account or the category is unavailable, the selection command refuses the
+whole operation. The editor keeps the unsaved restoration and asks the user
+to choose a category or Uncategorized for that split. Explicit bracketed QIF
+destinations retain the existing transfer checks.
 
 Follow-up Go (2026-11-02): restoring payee, transaction memo and retained
 source-split memos returns those fields to source ownership, clearing prior rule

@@ -2839,9 +2839,7 @@ private slots:
             QVERIFY(QMetaObject::invokeMethod(keep, "reject"));
             QTRY_VERIFY(!keep->property("visible").toBool());
             run(session.model, "close");
-            run(session.model, "create", {{"path", session.path("Household.ispentit")}, {"protected", false}, {"overwrite", true},
-                {"name", "Credit card"}, {"currency", "CAD"}, {"defaultCategories", false}});
-            run(session.model, "correct_opening", {{"date", "2026-01-01"}, {"amount", "0.00"}});
+            run(session.model, "open", {{"path", session.path("Household.ispentit")}});
             import("!Type:CCard\nD2026-01-15\nT-42.18\nPMarket\n^\nD2026-01-20\nT6.00\nPMarket refund\n^\n", "1");
             import("!Type:CCard\nD2026-01-15\nT-42.18\nPMarket groceries\n^\n", "1");
             QCOMPARE(session.model.state().value("balance").toString(), QString("-78.36"));
@@ -3055,7 +3053,7 @@ private slots:
             dialogsWithHelp.insert(candidate->objectName());
             QVERIFY2(catalog.resolveLink("", target.toString()).value("ok").toBool(), qPrintable(target.toString()));
         }
-        for(const auto* name:{"overwriteDatasetDialog","importCategories","importAccountMapping","deleteAccountDialog"})
+        for(const auto* name:{"importCategories","importAccountMapping","deleteAccountDialog"})
             QVERIFY2(dialogsWithHelp.contains(QString::fromLatin1(name)),name);
         const QList<QPair<QString, QString>> pages{{"ledger", "find-transactions"}, {"review", "review-duplicates-transfers"},
             {"categories", "organize-categories"}, {"rules", "use-rules"}, {"reports", "answer-with-reports"},

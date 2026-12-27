@@ -87,6 +87,73 @@ void statement_headers() {
         check(identical.refusal.empty() && identical.accounts.size()==1 && identical.accounts[0].account_number=="1001" && identical.accounts[0].institution_id=="999");
     }
 }
+void transaction_integrity() {
+    for(bool xml:{false,true}) {
+        const std::string prefix=xml?"<?OFX OFXHEADER=\"200\" VERSION=\"203\"?><OFX>":"OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX>";
+        const auto leaf=[&](std::string name,std::string value) {
+            return "<"+name+">"+value+(xml?"</"+name+">":"\n");
+        };
+        const auto statement=[&](const std::string& list) {
+            return prefix+"<BANKMSGSRSV1><STMTTRNRS><STATUS>"+leaf("CODE","0")+"</STATUS><STMTRS>"+
+                leaf("CURDEF","CAD")+"<BANKACCTFROM>"+leaf("ACCTID","Synthetic")+"</BANKACCTFROM>"+
+                list+"</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>";
+        };
+        const auto document=[&](const std::string& txns){return statement("<BANKTRANLIST>"+txns+"</BANKTRANLIST>");};
+        const auto record=[&](const std::string& extra){
+            return "<STMTTRN>"+leaf("TRNTYPE","DEBIT")+leaf("DTPOSTED","20261028")+leaf("TRNAMT","-4.00")+extra+"</STMTTRN>";
+        };
+        const auto valid=record(leaf("NAME","Shop"));
+        const auto refused=[](const std::string& bytes){
+            const auto index=statements::inspect(bytes,"ofx");
+            check(index.diagnostic && !index.refusal.empty() && index.accounts.empty());
+            const auto result=statements::parse_mapped(bytes,index,0,qif::DateOrder::dmy,cad);
+            check(result.diagnostic && result.records.empty());
+        };
+        const auto parse=[&](const std::string& txns){
+            const auto bytes=document(txns);
+            const auto index=statements::inspect(bytes,"ofx");
+            check(index.refusal.empty() && index.accounts.size()==1);
+            return statements::parse_mapped(bytes,index,0,qif::DateOrder::dmy,cad);
+        };
+        check(parse("").records.empty());
+        if(xml)check(statements::inspect(statement("<BANKTRANLIST/>"),"ofx").accounts.size()==1);
+        check(parse(valid+valid).records.size()==2);
+        refused(document(valid+"<STMTTRN/>"));
+        refused(document("<CCSTMTTRN></CCSTMTTRN>"+valid));
+        refused(document(valid+record(valid)));
+        refused(document(record("<BANKTRANLIST>"+valid+"</BANKTRANLIST>")));
+        refused(statement("<LEDGERBAL>"+valid+"</LEDGERBAL>"));
+        const auto currency=[&](std::string one,std::string two){return "<CURRENCY>"+leaf("CURSYM",one)+leaf("CURSYM",two)+"</CURRENCY>";};
+        for(const auto& ambiguity:{currency("USD","CAD"),currency("CAD","USD"),currency("","CAD"),std::string("<CURRENCY></CURRENCY>")}) {
+            const auto parsed=parse(record(ambiguity)+valid);
+            check(parsed.records.size()==2 && parsed.records[1].transaction);
+            const auto& blocked=parsed.records[0];
+            check(!blocked.transaction && !blocked.repairable && !blocked.original_amount);
+            check(blocked.diagnostic && blocked.diagnostic->issue==qif::Issue::currency_mismatch);
+            check(blocked.uninterpreted.find("TRNAMT -4.00")!=std::string::npos);
+        }
+        const auto name=leaf("NAME","Shop"),other=leaf("NAME","Other");
+        const auto conflict="<PAYEE>"+name+other+"</PAYEE>";
+        check(parse(record(currency("CAD","CAD")+"<PAYEE>"+name+name+"</PAYEE>")).records.at(0).transaction.has_value());
+        for(const auto& extra:{conflict,"<PAYEE>"+other+name+"</PAYEE>",name+"<PAYEE>"+other+"</PAYEE>",
+                               currency("CAD","CAD")+conflict,leaf("SIC","1")+leaf("SIC","2")}) {
+            const auto blocked=parse(record(extra)).records.at(0);
+            check(!blocked.transaction && !blocked.repairable && blocked.diagnostic && blocked.diagnostic->issue==qif::Issue::financial_blocker);
+        }
+        const auto legacy=xml?statements::previous_parser_xml:statements::previous_parser_sgml;
+        const auto saved=record(currency("USD","CAD")+conflict);
+        const auto bytes=document(saved);
+        const auto index=statements::inspect_retained(bytes,"ofx",legacy);
+        check(!index.diagnostic && index.parser==legacy);
+        const auto prior=statements::parse_mapped(bytes,index,0,qif::DateOrder::dmy,cad).records.at(0);
+        const auto slice=statements::parse_occurrence(saved,legacy,cad).records.at(0);
+        check(prior.transaction && prior.original_amount==Money(-400,cad) && prior.payee=="Other");
+        check(slice.transaction && slice.original_amount==prior.original_amount && slice.payee==prior.payee);
+        const auto nested=document(record(valid));
+        const auto retained=statements::inspect_retained(nested,"ofx",legacy);
+        check(!retained.diagnostic && statements::parse_mapped(nested,retained,0,qif::DateOrder::dmy,cad).records.size()==1);
+    }
+}
 void parser() {
     const auto amp_sgml=statements::parse_occurrence(txn("AMP","20261028","-1.00","Coffee & Food"),statements::parser_sgml,cad);
     check(amp_sgml.records.size()==1 && amp_sgml.records[0].payee=="Coffee & Food");
@@ -378,6 +445,6 @@ void sgml_header_terminator() {
 }
 }
 int main() {
-    try { statement_headers(); parser(); sgml_header_terminator(); std::cout << "Statement parser passed\n"; }
+    try { statement_headers(); transaction_integrity(); parser(); sgml_header_terminator(); std::cout << "Statement parser passed\n"; }
     catch(const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

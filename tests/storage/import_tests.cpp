@@ -567,37 +567,60 @@ pid_t replacement_child(const fs::path& path,int position) {
     pid_t child=0;check(posix_spawn(&child,binary.c_str(),nullptr,nullptr,arguments,environ)==0);return child;
 }
 void replacement(){
-    Directory d;const auto path=d.path/"replace.ispentit";prepare(path);const auto original=bytes(path);
-    auto replace=[&]{return ImportStore::create(path,password,"Replacement",cad,"2026-10-28",true,{"DD/MM/YYYY",true});};
-    fails([&]{create(path);});check(bytes(path)==original);
-    {auto held=ImportStore::open(path,password);fails([&]{replace();});check(bytes(path)==original);}
-    fails([&]{ImportStore::create(path,password,"",cad,"2026-10-28",true);});check(bytes(path)==original);
-    fails([&]{ImportStore::create(path,password,"Replacement",cad,"2026-10-28",true,{"YYYY-MM",true});});check(bytes(path)==original);
+    Directory d;const auto path=d.path/"existing.ispentit";prepare(path);
+    {auto s=ImportStore::open(path,password);auto edit=*s.row({"first",0}).draft;edit.memo="Synthetic edit";s.save({"first",0},0,edit);}
+    const auto original=bytes(path);
+    const auto fresh=[&](const fs::path& target){return ImportStore::create(target,password,"Replacement",cad,"2026-10-28",false,{"DD/MM/YYYY",true});};
+    const auto protected_file=[&]{
+        check(bytes(path)==original);
+        auto old=ImportStore::open(path,password);
+        check(old.evidence("first")==source && old.row({"first",0}).draft->memo=="Synthetic edit" && old.action_head().has_value());
+        old.verify();
+    };
+    fails([&]{fresh(path);});
+    fails([&]{ImportStore::create(path,"different","Replacement",cad,"2026-10-28",true,{"DD/MM/YYYY",true});});
+    fails([&]{ImportStore::create(path,"different","Amazon",cad,"2026-10-28",true,{"DD/MM/YYYY",true});});
+    fails([&]{ImportStore::create(path,password,"",cad,"2026-10-28",true);});
+    fails([&]{ImportStore::create(path,password,"Replacement",cad,"2026-10-28",true,{"YYYY-MM",true});});
+    {auto held=ImportStore::open(path,password);fails([&]{fresh(path);});}
     const auto alias=d.path/"alias";fs::create_symlink(path,alias);
-    fails([&]{ImportStore::create(alias,password,"Replacement",cad,"2026-10-28",true);});check(bytes(path)==original);
-    {auto s=replace();check(s.batches().empty() && s.account().name=="Replacement" && s.date_format()=="DD/MM/YYYY" && s.category_catalog().categories.size()==60);s.verify();}
-    {auto s=ImportStore::open(path,password);check(s.batches().empty() && s.date_format()=="DD/MM/YYYY" && s.category_catalog().categories.size()==60);s.verify();}
-    fault_vfs::install();fault_vfs::arm(100000);{auto s=replace();}const int count=fault_vfs::seen;fault_vfs::disarm();check(count>0);
+    fails([&]{fresh(alias);});
+    for(const auto* suffix:{"-journal","-wal","-shm"}) {
+        const auto target=d.path/("unused"+std::string(suffix));
+        const auto journal=target.string()+suffix;
+        {std::ofstream out(journal);out<<"Synthetic recovery file";}
+        fails([&]{fresh(target);});
+        check(!fs::exists(target) && bytes(journal)=="Synthetic recovery file");
+    }
+    const auto conflict=d.path/"conflict";
+    fails([&]{ImportStore::create(conflict,password,"aMaZoN",cad,"2026-10-28",false,{"DD/MM/YYYY",true});});
+    check(!fs::exists(conflict));
+    {auto s=ImportStore::create(conflict,password,"aMaZoN",cad,"2026-10-28");check(s.category_catalog().categories.empty());s.verify();}
+    protected_file();
+
+    fault_vfs::install();
+    fault_vfs::arm(1,SQLITE_FULL);fails([&]{fresh(path);});check(!fault_vfs::fired && fault_vfs::seen==0);fault_vfs::disarm();
+    fault_vfs::arm(100000);{auto s=fresh(d.path/"control");}const int count=fault_vfs::seen;fault_vfs::disarm();check(count>0);
+    int trial=0;
+    const auto new_path=[&]{return d.path/("fresh-"+std::to_string(++trial));};
     for(int error:{SQLITE_FULL,SQLITE_IOERR_WRITE})for(int position:{1,std::max(1,count/2),count}) {
-        fault_vfs::arm(position,error);bool failed=false;try{auto s=replace();}catch(const ImportError&){failed=true;}
+        const auto target=new_path();
+        fault_vfs::arm(position,error);bool failed=false;try{auto s=fresh(target);}catch(const ImportError&){failed=true;}
         const bool fired=fault_vfs::fired;fault_vfs::disarm();check(fired && failed);
-        try {auto recovered=ImportStore::open(path,password);check(recovered.date_format()=="DD/MM/YYYY" && recovered.category_catalog().categories.size()==60);}
-        catch(const ImportError&) {} // An interrupted destructive creation may be incomplete, never partially usable.
-        // Overwrite is destructive by owner choice. Failure must be reported;
-        // an explicit retry must replace any incomplete database and journals.
-        {auto s=replace();s.verify();check(s.batches().empty());}
-        {auto s=ImportStore::open(path,password);s.verify();}
+        const auto partial=bytes(target);fails([&]{fresh(target);});check(bytes(target)==partial);
+        protected_file();
     }
     for(int position:{1,std::max(1,count/2),count}) {
-        const auto child=replacement_child(path,position);
-        int status=0;const auto waited=waitpid(child,&status,0);if(waited!=child || !WIFEXITED(status) || WEXITSTATUS(status)!=71)std::cerr<<"Creation interruption position "<<position<<" of "<<count<<", process status "<<status<<"\n";check(waited==child && WIFEXITED(status) && WEXITSTATUS(status)==71);
-        try {auto recovered=ImportStore::open(path,password);check(recovered.date_format()=="DD/MM/YYYY" && recovered.category_catalog().categories.size()==60);}
-        catch(const ImportError&) {}
-        {auto s=replace();s.verify();}
+        const auto target=new_path();
+        const auto child=replacement_child(target,position);
+        int status=0;check(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==71);
+        const auto partial=bytes(target);fails([&]{fresh(target);});check(bytes(target)==partial);
+        protected_file();
     }
-    const auto child=replacement_child(path,0);
+    const auto retry=new_path();
+    const auto child=replacement_child(retry,0);
     int status=0;check(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==72);
-    {auto s=ImportStore::open(path,password);s.verify();check(s.date_format()=="DD/MM/YYYY" && s.category_catalog().categories.size()==60);}
+    {auto s=ImportStore::open(retry,password);s.verify();check(s.date_format()=="DD/MM/YYYY" && s.category_catalog().categories.size()==60);}
     no_leaks(d.path);
 }
 void benchmark(std::size_t n){
@@ -612,7 +635,7 @@ void benchmark(std::size_t n){
 }
 }
 int main(int argc,char** argv){if(std::getenv("ISPENTIT_TEST_DIAGNOSTICS"))ispentit::diagnostics::Collector::instance().enable();try{test_binary=fs::absolute(argv[0]);
-    if(argc==4 && std::string_view(argv[1])=="replacement_child"){fault_vfs::install();const int position=std::stoi(argv[3]);if(position>0)fault_vfs::arm(position,SQLITE_IOERR_WRITE,true,true);{auto store=ImportStore::create(argv[2],password,"Replacement",cad,"2026-10-28",true,{"DD/MM/YYYY",true});}_exit(72);}
+    if(argc==4 && std::string_view(argv[1])=="replacement_child"){fault_vfs::install();const int position=std::stoi(argv[3]);if(position>0)fault_vfs::arm(position,SQLITE_IOERR_WRITE,true,true);{auto store=ImportStore::create(argv[2],password,"Replacement",cad,"2026-10-28",false,{"DD/MM/YYYY",true});}_exit(72);}
 
     const std::string mode=argc>1?argv[1]:"";
     if(mode=="local_locks")local_locks();else if(mode=="replacement")replacement();else if(mode=="amount_candidate_limit")amount_candidate_limit();else if(mode=="amount_repairs")amount_repairs();else if(mode=="basics")basics();else if(mode=="cancellation")cancellation();else if(mode=="review")review();else if(mode=="repairs")repairs();else if(mode=="errors")errors();else if(mode=="backup")backup();

@@ -14,6 +14,9 @@ struct Allocation {
     std::optional<std::size_t> source_ordinal={};
     FieldOwnership category_owner=FieldOwnership::untracked,memo_owner=FieldOwnership::untracked;
     std::optional<RuleMark> category_rule={}, memo_rule={};
+    // After checking for a live link, use names only for unbound allocations.
+    // A bound category retains the spelling from its assignment revision.
+    bool needs_name_resolution() const noexcept { return !category_binding && !category.empty(); }
 };
 
 // Validated in-memory value, not a persisted transaction or an import evidence record.

@@ -7,7 +7,8 @@ namespace ispentit::app {
 class UnlockRequired : public std::runtime_error {
 public: UnlockRequired():std::runtime_error("Unable to unlock. Enter a password or choose another dataset; damaged encrypted input can produce the same result."){}
 };
-enum class PasswordUpdate { changed, unchanged, removed };
+// Unverified means the key change committed, but the following read failed.
+enum class PasswordUpdate { changed, unchanged, removed, changed_unverified, removed_unverified };
 // Owned and used exclusively by a serial worker. Closing releases all dataset state.
 // password_matches and password_protected only read the in-memory key, so the
 // interface thread may call them while the worker is busy.

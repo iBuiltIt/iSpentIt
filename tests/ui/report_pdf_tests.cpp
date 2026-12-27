@@ -49,6 +49,22 @@ private slots:
         QVERIFY(all.contains("CAD"));QVERIFY(all.contains("USD"));QVERIFY(all.contains("-1,234.56"));QVERIFY(all.contains("Imported records need repair."));QVERIFY(all.contains("negative amounts"));QCOMPARE(pies,0);
         data["stale"]=true;QVERIFY_THROWS_EXCEPTION(std::runtime_error,layout(data,{}));
     }
+    void manyEqualSlices() {
+        auto report=fixture(1000,1,"pie");
+        auto currency=report.value("currencies").toList().first().toMap();
+        auto rows=currency.value("rows").toList();
+        rows[0]=rows[1];
+        currency["rows"]=rows;report["currencies"]=QVariantList{currency};
+        const auto plan=layout(report,{});
+        int angle=90*16,count=0;
+        for(const auto& page:plan.pages)for(const auto& mark:page.marks)if(mark.kind==Mark::pie){
+            QCOMPARE(mark.start,angle);
+            QVERIFY(mark.span==-5 || mark.span==-6);
+            angle+=mark.span;++count;
+        }
+        QCOMPARE(count,1000);
+        QCOMPARE(angle,90*16-5760);
+    }
     void safeSave() {
         QTemporaryDir dir;const auto path=dir.filePath("report.pdf");QFile old(path);QVERIFY(old.open(QIODevice::WriteOnly));old.write("original");old.close();
         const auto d=layout(fixture(),{});

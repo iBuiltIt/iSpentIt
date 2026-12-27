@@ -1,6 +1,6 @@
 # Manual update backlog
 
-Manual work through MAN-122 is complete. The next entry is MAN-130.
+Manual work through MAN-122 is complete. The next entry is MAN-134.
 
 Owner direction: accumulate the next manual changes here while application work
 continues, then update and verify the manual in a later owner-authorized pass.
@@ -13,7 +13,7 @@ Logging an item does not authorize editing `manual/` or recapturing pictures.
 - Distinguish text already updated from outstanding text, screenshots, captions,
   examples, and cross-references. Merge overlapping work so pictures are
   recaptured once against the final UI.
-- Keep stable entry IDs. The next entry is MAN-130. Remove an entry from this
+- Keep stable entry IDs. The next entry is MAN-134. Remove an entry from this
   log once the affected content and pictures are in bundled Help.
 - Follow [Help contract](help.md). Use synthetic examples.
   Preserve topic and section identifiers. Never use private records.
@@ -79,6 +79,56 @@ the next picture review, check `accounts-menu.png` in [Accounts](../manual/accou
 `categories-completion.png` and `categories-menu.png` in [Categories](../manual/categories.md),
 and `reports-menu.png` in [Reports](../manual/reports.md). The instructions
 and captions still apply.
+
+### MAN-130 — File creation and password verification (2026-12-26)
+
+Update [Create or open a file](../manual/create-open-file.md) and
+[Backup and recovery](../manual/backup-recovery.md) for the
+[document contract](documents.md). Use an unused filename. Explain how
+to resolve a first account name that conflicts with the default categories.
+After a failed check following password removal, protection may already be
+gone. Explain how to reopen and check before making a copy or sharing.
+Review `create-file-setup.png` and `settings.png` with their captions and alt text.
+All manual changes remain pending.
+
+### MAN-131 — Bank mapping, imported categories and transfers (2026-12-26)
+
+Update [Import transactions](../manual/import-transactions.md),
+[Categories](../manual/categories.md), [Edit transactions](../manual/add-correct-transactions.md)
+and [Review](../manual/review-duplicates-transfers.md). Cover suggested and
+confirmed [bank destinations](statement-profile.md), ambiguous OFX records,
+[importing](import-and-review.md) after archiving the last account and
+compatibility with older builds. Show how to check the refreshed selection,
+[restore imported categories](ledger-editing.md) and resolve a stale edit.
+Explain [stored category identities](categories.md), choosing the exact
+[transfer match](review-sheet.md) for a split and rejecting all matches for
+one question. Review `import-mapping.png`, `import-destination.png`,
+`import-categories.png`, `transactions-ledger.png` and `review-link.png`.
+Text, examples, pictures, captions and alt text remain pending.
+
+### MAN-132 — Definitions, Rules and QIF export (2026-12-26)
+
+Update [Rules](../manual/rules.md), [Reports](../manual/reports.md) and
+[Backup and recovery](../manual/backup-recovery.md) for
+[definition imports and QIF export](file-exchange.md). Explain how to
+handle an edited copy after an import, repair a missing category when
+[leaving Rules](rules.md), and resolve names that cannot be represented
+in QIF. Include an example of a transfer exported without categories.
+Check `rules-editor.png`, `rules-leave.png` and `reports-editor.png` with
+their captions and alt text. All manual changes remain pending.
+
+### MAN-133 — Report transactions, search and history (2026-12-26)
+
+Update [Reports](../manual/reports.md), [Find transactions](../manual/find-transactions.md)
+and [Edit transactions](../manual/add-correct-transactions.md). Show
+[report members](reporting.md) entering or leaving a total after Undo,
+read-only archived rows, and Back with no active account. Cover
+[formatted amounts, Account and In report](search-ledger.md) in search,
+[PDF pie charts](report-pdf.md) with many categories and the loading and
+error states of [Change history](action-undo-design.md#change-history).
+Review `reports-transactions.png`, `reports-pdf.png`,
+`transactions-search.png` and `change-history.png`. Text, examples,
+pictures, captions and alt text remain pending.
 
 ## Recapturing pictures
 

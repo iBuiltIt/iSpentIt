@@ -19,6 +19,11 @@ definitely wrong.
 There is no forgotten-password recovery. Settings can change a file's password,
 add one, or remove protection after confirmation. A copy made beforehand keeps
 the password it was made with. A wrong current password leaves the file unchanged.
+If verification fails after removing protection, the file may already open
+without a password. Close and reopen it to check before sharing or copying it.
+For a password added or changed, reopen with the new password. If the screen
+also fails to refresh, the session closes for recovery and the welcome screen
+shows which protection to expect.
 
 A password is 1 to 64 characters. An empty password says “Enter a password.”
 A longer password says “Use a password of 1 to 64 characters.” and leaves the
@@ -50,10 +55,12 @@ calendar dates and original imported evidence are preserved. Saving the
 preference preserves ordinary Undo and clears pending Redo, like other file
 settings. See [release schema](release-schema.md).
 
-If the destination exists, Cancel leaves it alone and Overwrite replaces it at
-creation time. Overwrite is not a backup. Do not replace a file another process
-holds open, and do not follow a symlink. A failure can leave an incomplete
-replacement; say so and allow another explicit overwrite.
+New file requires an unused filename. An existing file, symlink or recovery
+journal blocks creation. The first account name is checked against the default
+categories before creating a file or folder. If the name matches, choose a
+different name or uncheck **Use default categories**. If a write fails or
+creation is interrupted, an incomplete new file may remain. Use a different
+filename for a new attempt.
 
 Startup tries the last-used no-password file once. Success skips the welcome
 screen. Otherwise the welcome screen offers Open, New, Browse, and a password
