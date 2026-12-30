@@ -19,6 +19,11 @@ card). iSpentIt can import bank, cash, and credit-card accounts from
 QIF files. From the other formats iSpentIt can import bank and
 credit-card accounts. PDF, CSV, and investment exports are not supported.
 
+Before importing an OFX, QFX, QBO or ASO statement, update every
+computer where you open this file to iSpentIt 1.0.9 or later. Earlier
+versions can’t verify files containing these new imports. Past imports
+keep their original interpretation.
+
 Choose **Import…** in the sidebar, then select the downloaded file.
 If you know which account it belongs to, you can instead right-click
 that account and choose **Import…**.
@@ -33,13 +38,12 @@ Open or drop one statement at a time. If no iSpentIt file is open, the
 statement waits until you open one. If the destination is archived,
 iSpentIt asks you to reactivate it. Files in other formats are refused.
 
-iSpentIt uses a recognized account when it can. If the file does not
-identify an account, the sidebar route asks you to choose a destination.
-Select it and choose **OK**. Importing from an account’s right-click
-menu supplies that account as destination for an unnamed file.
+For a QIF export, iSpentIt uses a recognized account when it can.
+If the QIF has no account name, select the destination and choose **OK**.
+Importing from an account’s right-click menu supplies that destination.
 
 ![Choose import destination dialog with Chequing selected.](images/import-destination.png)
-*Choose the account whose transactions you downloaded.*
+*Choose Chequing if the unnamed QIF came from that account.*
 
 ### If the dates could mean two things {#if-the-dates-could-mean-two-things}
 
@@ -50,15 +54,28 @@ Use **Cancel import** if you cannot establish the order.
 
 ## Match the accounts {#match-the-accounts}
 
-An unfamiliar account name, a different account from the one you
-chose, or a file containing several accounts opens **Choose accounts
-for this import**.
+For your first OFX, QFX, QBO or ASO import from an account, **Choose
+accounts for this import** asks you to confirm the destination. A name
+match is a suggestion. Check the account number, currency and any
+institution and account type shown against your statement.
+
+For example, a number might match an old name for Chequing even though
+the statement is for Credit card. Select **Credit card** before importing.
+On later statements for that account, iSpentIt can reuse your choice
+when the bank details match a single confirmed, active destination.
+
+iSpentIt asks again if you started from a different account or the
+export contains several accounts. An unfamiliar QIF account also
+opens this dialog.
 
 For each listed account, choose its existing iSpentIt account or
 **Create a new account**. Scroll to check them all. You cannot combine
 different source accounts into one destination in this dialog.
+If you’ve archived every account, you can still choose **Import…** in
+the sidebar and create a new account from a bank statement that supplies
+its currency.
 
-For a new account, check:
+Check these details for each new account.
 
 - **Currency:** the currency of its transactions. Importing does not
   convert money, and a statement’s currency must match its destination.
@@ -75,7 +92,7 @@ keep their openings. To change an opening later, use
 [Correct opening](accounts.md#set-the-starting-balance).
 The calendar beside **Opening date** fills that date.
 
-![Account mapping for Credit card and Cash, creating both in CAD. The suggested opening dates are the day before each account’s first transaction.](images/import-mapping.png)
+![Choose accounts for this import with Credit card and Cash as new CAD accounts. Credit card starts at zero and Cash uses its reported 50.00.](images/import-mapping.png)
 *Our Cash example uses a known opening of 50.00. Credit card starts at zero. You can change either date.*
 
 Choose **Import** after every account has a destination. **Cancel**
@@ -94,8 +111,8 @@ A category describes what a transaction was for: Groceries, for
 example. If the export uses categories your file does not yet have,
 iSpentIt asks which to create.
 
-![Missing imported categories dialog with Groceries selected and Apply Selected and Use Uncategorized buttons.](images/import-categories.png)
-*Keep Groceries checked to create it and use it for these purchases and refunds.*
+![Groceries checked in the imported categories dialog. The Credit card ledger behind it shows Unmapped: Groceries.](images/import-categories.png)
+*Choose Apply Selected to create Groceries and use it for the Market purchase and refund.*
 
 - **Apply Selected** creates the checked categories. Transactions
   using unchecked missing categories become **Uncategorized**.
@@ -138,6 +155,11 @@ is covered later in the guide.
 
 ## Check the result
 
+After you answer the last import question, check the account above
+the list and any search still in the box. If an editor is open,
+check its date, payee, amount and splits before typing. The editor
+updates again when you apply your category choices.
+
 The bottom status line reports how many records were **added**,
 **already present**, or **failed**. Select each affected account and
 check its transactions and balance. A category choice may replace
@@ -171,14 +193,16 @@ If the whole export is unsupported, obtain a supported transaction
 export. If its currency differs from the account, choose the correct
 account; changing a currency label does not convert the money.
 
-If an OFX, QFX, QBO or ASO statement repeats a field with conflicting
-values, iSpentIt says **Statement contains conflicting fields; no import
-was saved. Obtain a corrected export and try again.** If the statement’s
-balance cannot be read, it says **The statement balance could not be
-read; no import was saved. Obtain a corrected export and try again.**
-Get a corrected export. A statement that simply has no balance can
-still be imported. A new account then starts at zero unless a reported
-opening is offered.
+For OFX, QFX, QBO and ASO, check how much of the statement was affected.
+
+- **No import was saved.** Conflicting statement details, an unreadable
+  balance or an empty transaction can stop the entire import. So can
+  one transaction inside another. Get a corrected export. A statement
+  with no balance or no transactions can still be valid.
+- **A transaction failed.** Conflicting payee names or currencies in a
+  single entry can keep that entry out of the balance. Use **View source**
+  in Review to check it and ask the bank for a correction. Check which
+  other entries already count before importing again.
 
 After an interrupted import, iSpentIt may report that the incomplete
 import was removed and can be imported again.

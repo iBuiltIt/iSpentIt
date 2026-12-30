@@ -11,8 +11,9 @@ walkthrough has passed and the produced names match the links. The test
 binary embeds the interface, so this refuses to run when a src/ui QML file
 or tests/ui/help_ui_tests.cpp is newer than that binary.
 
-Rebuild first:
+Rebuild both first (updates off and on respectively):
   cmake --build build/import-ui-rules-release --target ispentit_help_ui_tests -j 2
+  cmake --build build/help-direct --target ispentit_help_ui_tests -j 2
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BINARY = ROOT / "build" / "import-ui-rules-release" / "src" / "ui" / "ispentit_help_ui_tests"
+DEFAULT_DIRECT_BINARY = ROOT / "build" / "help-direct" / "src" / "ui" / "ispentit_help_ui_tests"
 WALKTHROUGHS = (
     "createOpenChapterWalkthrough",
     "accountsChapterWalkthrough",
@@ -61,13 +63,13 @@ def linked_images(manual: Path) -> list[str]:
     seen: set[str] = set()
     if not manual.is_dir():
         fail(f"Manual directory is missing: {manual}")
-    for path in sorted(manual.glob("*.md")):
+    for path in sorted(manual.glob("*.md")) + sorted(manual.glob("editions/*/*.md")):
         text = path.read_text(encoding="utf-8")
         for _alt, target in IMAGE_RE.findall(text):
-            prefix = "images/"
+            prefix = "images/" if path.parent == manual else "../../images/"
             name = target[len(prefix) :]
-            if not target.startswith(prefix) or not name.endswith(".png") or "/" in name:
-                fail(f"{path.name} links {target}, which is not images/<name>.png")
+            if not target.startswith(prefix) or not name.endswith(".png") or "/" in name or "\\" in name:
+                fail(f"{path.name} links {target}, which is not {prefix}<name>.png")
             if name not in seen:
                 seen.add(name)
                 names.append(name)
@@ -153,26 +155,28 @@ def run_walkthrough(binary: Path, name: str, output: Path, log: Path) -> int:
     return completed.returncode
 
 
+def checked_binary(path: Path) -> Path:
+    binary = path.resolve()
+    if not binary.is_file():
+        fail(f"Help UI test binary is missing: {binary}")
+    stale = newer_sources(binary)
+    if stale:
+        shown = "\n".join(f"  {path.relative_to(ROOT)}" for path in stale[:20])
+        fail(f"Rebuild {binary} before capture. Newer sources:\n{shown}")
+    return binary
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Recapture the iSpentIt manual pictures")
-    parser.add_argument("--binary", type=Path, default=DEFAULT_BINARY, help="ispentit_help_ui_tests executable")
+    parser.add_argument("--binary", type=Path, default=DEFAULT_BINARY, help="Help UI tests with updates off")
+    parser.add_argument("--direct-binary", type=Path, default=DEFAULT_DIRECT_BINARY, help="Help UI tests with updates on")
     parser.add_argument("--manual", type=Path, default=ROOT / "manual", help="Manual directory whose image links are required")
     parser.add_argument("--output", type=Path, help="Staging directory. The default is a new temporary directory.")
     parser.add_argument("--install", action="store_true", help="After a complete capture, copy the pictures into manual/images")
     args = parser.parse_args(argv)
     try:
-        binary = args.binary.resolve()
-        if not binary.is_file():
-            fail(f"Help UI test binary is missing: {binary}")
-        stale = newer_sources(binary)
-        if stale:
-            shown = "\n".join(f"  {path.relative_to(ROOT)}" for path in stale[:20])
-            fail(
-                "The help UI test binary is older than the interface it would capture.\n"
-                + shown
-                + "\nRebuild it, then run this again:\n"
-                "  cmake --build build/import-ui-rules-release --target ispentit_help_ui_tests -j 2"
-            )
+        binary = checked_binary(args.binary)
+        direct = checked_binary(args.direct_binary)
         expected = linked_images(args.manual)
         listing = subprocess.run(
             [str(binary), "-functions"],
@@ -191,12 +195,15 @@ def main(argv: list[str]) -> int:
         logs.mkdir(exist_ok=True)
         print(f"Capturing {len(expected)} pictures into {output}")
         failed: list[str] = []
-        for name in names:
-            print(f"  {name}", flush=True)
-            code = run_walkthrough(binary, name, output, logs / f"{name}.log")
+        # Only Settings differs. Run the same real workflow in the direct build.
+        runs = [(binary, name, name) for name in names]
+        runs.append((direct, "recoveryChapterWalkthrough", "recoveryDirect"))
+        for executable, name, label in runs:
+            print(f"  {label}", flush=True)
+            code = run_walkthrough(executable, name, output, logs / f"{label}.log")
             if code != 0:
-                failed.append(name)
-                print(f"    failed ({code}). Log: {logs / f'{name}.log'}", file=sys.stderr)
+                failed.append(label)
+                print(f"    failed ({code}). Log: {logs / f'{label}.log'}", file=sys.stderr)
         missing, unexpected = assess(expected, output)
         if failed or missing or unexpected:
             if missing:

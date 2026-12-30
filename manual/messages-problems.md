@@ -20,6 +20,16 @@ button opens the instructions for that task.
 
 ## Opening a file {#opening-a-file}
 
+**“That file already exists. Choose a different filename.”**
+
+Use **Browse new location…** and choose an unused name for the new file.
+To open the existing file instead, choose **Browse…**.
+
+**“That account name matches a default category.”**
+
+Change the first account name or uncheck **Use default categories**.
+[Set up your first account](create-open-file.md#set-up-your-first-account).
+
 **“Passwords do not match”**
 
 When creating a file, enter the same password in both fields.
@@ -54,10 +64,22 @@ The change is saved. Use the new password the next time you open this file.
 
 If you meant to change it, enter a different password in both new-password fields.
 
-**“The password was changed, but iSpentIt could not confirm the file. Close it and open it with the new password before continuing.”**
+**“The password changed, but iSpentIt couldn't verify the file.”**
 
-Close the file and open it with the new password. Check that it opens before
+Close the file if it’s still open. Reopen it with the new password before
 you change anything else.
+
+**“Password protection was removed, but the screen couldn't update.”**
+
+Anyone with the file can open it. Reopen it to check before sharing it
+or making a copy.
+
+**“iSpentIt couldn't verify the file. It may already open without a password.”**
+
+Close the file if it’s still open. Reopen it to check before sharing it
+or making a copy. If it opens without a password, anyone with the file
+can read it. You can [add a password](backup-recovery.md#change-or-remove-the-password)
+in Settings.
 
 **“The password was not changed. The file still uses its current password.”**
 
@@ -89,6 +111,11 @@ Keep the original and use the version of iSpentIt that last opened it.
 
 ## Importing transactions
 
+**“The statement contains an empty transaction.”** / **“Malformed OFX”**
+
+Get a corrected statement from your bank. An empty or misplaced
+transaction [stops the whole import](import-transactions.md#when-something-needs-attention).
+
 **“The transaction date or amount is missing.”**
 
 Check the bank export or statement. In **Review**, use **Repair record** where
@@ -113,6 +140,18 @@ An interrupted preparation was removed. You can import that export again.
 [Check the import result](import-transactions.md#check-the-result).
 
 ## Editing transactions
+
+**“An imported category is unavailable or names an account.”**
+
+Use [Restore imported values](add-correct-transactions.md#compare-with-the-imported-transaction)
+in the affected transaction’s editor. Choose a category or
+**Uncategorized** for the split before saving.
+
+**“The transaction changed. Reopen it and check the fields before saving.”**
+
+Note the correction you wanted, discard the unfinished edit and
+[reopen the transaction](add-correct-transactions.md#correct-an-entry).
+Check the current values before changing anything.
 
 **“Splits add up to …”**
 
@@ -141,6 +180,11 @@ Choose an ordinary category in the rule’s editor. Rules cannot create transfer
 
 ## Reports
 
+**“Reports changed.”**
+
+If you imported reports with edits in progress, keep a note of your
+edits before [reloading the saved reports](reports.md#keep-and-change-your-reports).
+
 **“Transactions changed. Refresh the report to see current amounts.”**
 
 Choose **Refresh report** before opening another amount.
@@ -152,6 +196,11 @@ Return to the report and check at least one account.
 [Choose what belongs](reports.md#make-your-first-report).
 
 ## Saved changes and uncertain results {#saved-changes-and-uncertain-results}
+
+**“Couldn’t load change history.”**
+
+Choose [Change history](add-correct-transactions.md#change-history)
+again to check which actions you can undo.
 
 **“Your change was saved, but the screen could not update.”**
 

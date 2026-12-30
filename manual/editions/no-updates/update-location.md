@@ -1,0 +1,1 @@
+- [Getting a newer version](../../backup-recovery.md#check-for-updates).

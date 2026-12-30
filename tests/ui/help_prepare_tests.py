@@ -85,6 +85,61 @@ Literal `**`, `*`, `\*`, escaped \*, and file_name.
             self.assertIn("help:create-open-file#open-your-file", setup)
             self.assertIn("help-image:create-file-setup.png", setup)
 
+    def test_editions_keep_navigation_but_ship_only_the_selected_text_and_images(self):
+        sources = [ROOT / "src/ui/ImportMain.qml", ROOT / "src/ui/ReportsWorkspace.qml"]
+        with tempfile.TemporaryDirectory() as directory:
+            # Reuse the output to catch stale pictures when a build changes edition.
+            output = Path(directory) / "out"
+            navigation = None
+            for edition in ("github", "store", "no-updates"):
+                with self.subTest(edition=edition):
+                    prepare_help.build(MANUAL, output, sources, edition=edition)
+                    raw = (output / "manifest.json").read_text(encoding="utf-8")
+                    self.assertNotIn("<!--", raw)
+                    self.assertEqual("GitHub" in raw, edition == "github")
+                    self.assertEqual("Microsoft Store" in raw, edition == "store")
+                    self.assertEqual("I agree and wish to continue" in raw, edition == "store")
+                    self.assertEqual("Check for updates now" in raw, edition == "github")
+                    manifest = json.loads(raw)
+                    topics = manifest["topics"]
+                    index = [(t["id"], t["order"], t["sections"]) for t in topics]
+                    if navigation is None:
+                        navigation = index
+                    self.assertEqual(index, navigation)
+                    pages = {t["id"]: t for t in topics}
+                    self.assertIn("help:look-after-your-work#check-for-updates", pages["where-to-find"]["markdown"])
+                    search = pages["look-after-your-work"]["plain"]
+                    self.assertEqual("GitHub" in search, edition == "github")
+                    self.assertEqual("Microsoft Store" in search, edition == "store")
+                    self.assertEqual("no built-in update checker" in search, edition == "no-updates")
+                    pictures = {p.name for p in (output / "images").iterdir()}
+                    self.assertEqual(pictures, {p["id"] for p in manifest["images"]})
+                    self.assertEqual("settings.png" in pictures, edition == "github")
+                    self.assertEqual("settings-no-updates.png" in pictures, edition != "github")
+
+    def test_edition_markers_cannot_nest_hide_sections_or_escape_the_manual(self):
+        for body in ("<!-- help:unclosed -->", "<!-- /help -->", "<!-- store:../private -->",
+                     "<!-- help:outer -->\n<!-- store:nested -->\n<!-- /help -->",
+                     "<!-- help:outer -->\n## Hidden heading\n<!-- /help -->"):
+            with self.subTest(body=body):
+                self.rejected(body)
+
+    def test_missing_or_invalid_edition_fragment_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manual = Path(directory) / "manual"
+            shutil.copytree(FIXTURE, manual)
+            (manual / "sample" / "extra.md").write_text(topic("<!-- store:example -->"), encoding="utf-8")
+            fragment = manual / "editions" / "store" / "example.md"
+            fragment.parent.mkdir(parents=True)
+            for content in (None, "", "## Different section", "<!-- store:nested -->",
+                            "[External](https://example.com)", "[Outside](../../../outside.md)",
+                            "[Bad section](../../sample/details.md#missing)"):
+                with self.subTest(content=content):
+                    if content is not None:
+                        fragment.write_text(content, encoding="utf-8")
+                    with self.assertRaises(prepare_help.PrepareError):
+                        prepare_help.build(manual, Path(directory) / "out", edition="store")
+
     def test_sample_bundle_rewrites_internal_links(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)

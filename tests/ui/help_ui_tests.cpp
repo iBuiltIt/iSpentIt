@@ -771,7 +771,7 @@ private slots:
                            "reports-transactions.png", "reports-menu.png", "reports-pdf.png"}
             << QString("open-the-transactions-behind-an-amount") << QString("Open the transactions behind an amount");
         QTest::newRow("recovery") << QString("look-after-your-work")
-            << QStringList{"settings.png"}
+            << QStringList{UpdateController().available() ? "settings.png" : "settings-no-updates.png"}
             << QString("choose-how-dates-look") << QString("Choose how dates look");
         QTest::newRow("where-to-find") << QString("where-to-find")
             << QStringList{}
@@ -1587,6 +1587,11 @@ private slots:
         QCOMPARE(session.model.state().value("openingDate").toString(), QString("2026-01-01"));
         mouse("accountNavigation", Qt::RightButton);
         QTRY_VERIFY(object(session.root, "accountContextMenu")->property("visible").toBool());
+        for (const auto* name : {"discardImport", "undoAccountCommand"}) {
+            auto* item = qobject_cast<QQuickItem*>(object(session.root, name));
+            QVERIFY(item);
+            QTRY_VERIFY2(item->width() >= item->implicitWidth(), name);
+        }
         capture("accounts-menu");
         mouse("reassignCurrency");
         QTRY_VERIFY(object(session.root, "currencyDialog")->property("visible").toBool());
@@ -1847,6 +1852,11 @@ private slots:
         mouse("reviewNavigation");
         QTRY_COMPARE(session.root->property("currentPage").toString(), QString("review"));
         QTRY_VERIFY(session.model.state().value("reviewCount").toInt() > 0);
+        QTRY_VERIFY(object(session.root, "reviewAcceptedStatus"));
+        auto* accepted = qobject_cast<QQuickItem*>(object(session.root, "reviewAcceptedStatus"));
+        QVERIFY(accepted);
+        QCOMPARE(accepted->property("text").toString(), QString("Accepted"));
+        QTRY_VERIFY(accepted->width() > accepted->implicitWidth());
         capture("transactions-review");
         mouse("navigationBack");
         QTRY_COMPARE(session.root->property("currentPage").toString(), QString("ledger"));
@@ -1989,7 +1999,10 @@ private slots:
                 QTest::qWait(150);
                 QVERIFY(scroll->setProperty("contentY", 0));
                 QTest::qWait(150);
-                QVERIFY(session.window->grabWindow().save(QDir(output).filePath("settings.png")));
+                auto* updates = qobject_cast<QQuickItem*>(object(session.root, "checkForUpdates"));
+                QVERIFY(updates);
+                const auto picture = updates->isVisible() ? "settings.png" : "settings-no-updates.png";
+                QVERIFY(session.window->grabWindow().save(QDir(output).filePath(picture)));
                 session.window->resize(chapterSize);
                 QVERIFY(scroll->setProperty("contentY", 0));
             }
@@ -2783,10 +2796,17 @@ private slots:
         auto undoLatest = [&] {
             auto* questions = qobject_cast<QQuickItem*>(object(session.root, "reviewQuestions"));
             if (!questions) return false;
+            // The window shortcut only runs once the Review window is active.
+            session.window->requestActivate();
+            if (!QTest::qWaitForWindowActive(session.window)) return false;
             questions->forceActiveFocus();
+            if (!questions->hasActiveFocus()) return false;
+            const auto epoch = session.model.state().value("actionUndo").toMap().value("epoch").toString();
             QTest::keySequence(session.window, QKeySequence::Undo);
-            wait(session.model);
-            return true;
+            return QTest::qWaitFor([&] {
+                return !session.model.busy() && session.model.error().isEmpty() &&
+                    session.model.state().value("actionUndo").toMap().value("epoch").toString() != epoch;
+            }, 30000);
         };
         int sequence = 0;
         auto import = [&](const QByteArray& bytes, const QString& account) {
@@ -2835,6 +2855,8 @@ private slots:
             auto* keep = object(session.root, "reviewSurvivor");
             QVERIFY(keep);
             QTRY_VERIFY(keep->property("visible").toBool());
+            QVERIFY(object(session.root, "reviewMergeImpact")->property("text").toString()
+                        .contains("The other transaction will remain unchanged."));
             capture("review-keep");
             QVERIFY(QMetaObject::invokeMethod(keep, "reject"));
             QTRY_VERIFY(!keep->property("visible").toBool());

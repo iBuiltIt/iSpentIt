@@ -2,7 +2,7 @@
 id: look-after-your-work
 title: Look after your work and resolve remaining problems
 order: 12
-keywords: backup, copy, restore, recovery, settings, password, updates, install, interrupted, failed write, older file, troubleshooting
+keywords: backup, copy, restore, recovery, settings, password, updates, interrupted, failed write, older file, troubleshooting
 ---
 
 # Look after your work and resolve remaining problems
@@ -46,8 +46,10 @@ Dates use the new format as soon as you save, including dates you type
 in the ledger or in reports. Existing period searches still cover the
 same days. Saving clears any changes waiting to be redone.
 
-![Settings with Check for updates above Current file settings, a custom date format, and Holiday and Household Savings beside Add account.](images/settings.png)
-*Check the date example before saving. The account picker is for accounts where you don’t import bank transactions.*
+<!-- help:settings -->
+![Settings in the GitHub download with Check for updates above Current file settings and DD.MM.YYYY entered as the custom date format.](images/settings.png)
+*In the GitHub download, look below Updates for the date format. Check the example before saving.*
+<!-- /help -->
 
 ### Choose how amounts look
 
@@ -64,31 +66,38 @@ for examples.
 Turn on **Remember window size and position** to reopen iSpentIt with the
 same window size and position.
 
+For the automatic matching options in Settings, see
+[Let iSpentIt handle straightforward matches](review-duplicates-transfers.md#let-ispentit-handle-straightforward-matches).
+
 ### Check for updates {#check-for-updates}
 
-**Install iSpentIt 1.0.7 manually on Mac, Windows, and Linux.** Quit
-SpentIt and download the installer for your computer from GitHub Releases.
-In iSpentIt, choose **Browse…** and select your existing `.spentit` file.
-Use the same password if prompted. Settings and saved credentials do
-not carry over.
+<!-- help:updates -->
+In **Settings**, **Check for updates** starts checked. When you open
+iSpentIt, it asks GitHub whether a newer version is available. Your file
+stays on your computer. Choose **Check for updates now** to check even
+when automatic checks are off.
 
-For later versions, **Check for updates** starts checked.
-iSpentIt asks GitHub whether a newer version is available.
-
-Choose **Check for updates now** when you want to check manually.
-When a newer version is available, iSpentIt offers **Install**,
-**Skip this version**, and **Stop checking**.
-
-**Install** closes iSpentIt, then replaces the current version
-of iSpentIt with the new version, and opens it. If you cancel, the
-update stops.
+Choose **Install** to download and check the update. iSpentIt then
+closes, installs the update and reopens. If you cancel when asked
+to quit, the update stops.
 
 **Skip this version** stays quiet until a newer one is published.
 **Check for updates now** still shows the new version. **Stop checking**
 turns **Check for updates** off.
 
-For the automatic matching options in Settings, see
-[Let iSpentIt handle straightforward matches](review-duplicates-transfers.md#let-ispentit-handle-straightforward-matches).
+On a Mac, either of these messages means your installed copy stays
+in place.
+
+- **“macOS rejected this update.”** Keep using your current version.
+- **“iSpentIt could not check the update with macOS.”** The check
+  didn’t finish. Try again later.
+
+**Still using SpentIt 1.0.6 or earlier?** Quit SpentIt and install the
+latest iSpentIt release for your computer from GitHub Releases. Choose
+**Browse…** and open your existing `.spentit` file with its usual password
+if asked. Settings and saved credentials don’t carry over. From iSpentIt
+1.0.7 onward, use **Install** for updates.
+<!-- /help -->
 
 ### Change or remove the password {#change-or-remove-the-password}
 
@@ -105,22 +114,25 @@ this file, use the new password.
 A file with no password says **This file has no password.** Type your
 new password twice and choose **Change password** to start protecting it.
 
-To remove password protection, leave both new-password fields empty and
-choose **Change password**. Confirm **Remove password protection**.
-After that, anyone who has the file can open it.
+To remove password protection, enter your current password, leave both
+new-password fields empty and choose **Change password**. Confirm
+**Remove password protection**. Anyone who has the file can then open it.
 
-The status line tells you what happened. **Password changed** means the
-next time you open this file, use the new password. **Password protection
-removed** means the file no longer asks for one. If iSpentIt could not
-confirm the change, close the file and open it with the new password
-before you do anything else. If it says the password was not changed,
-the file still uses the password it had.
+Read the status line before continuing. If iSpentIt says the password
+wasn’t changed, the file still uses the password it had.
+
+If iSpentIt couldn’t verify the file, close it if it’s still open.
+
+- **After removing protection**, the file may already open without a
+  password. Reopen it to check before sharing it or making a copy.
+- **After adding or changing a password**, reopen the file with the
+  new password before making further changes.
 
 ## Copy transactions or saved definitions {#copy-transactions-or-saved-definitions}
 
-The File menu Export commands write ordinary text. If you have an
-unfinished edit, iSpentIt asks you to save or discard it first before
-using these commands.
+Both **File** menu exports write plain text. **Anyone with the export
+can read it**, even if you use a password for your iSpentIt file.
+Save or discard any unfinished edits first.
 
 **QIF Export…** copies transactions. The accounts start checked, including
 archived ones. Set **From** and **To** for each account you want. Both
@@ -128,15 +140,29 @@ dates are included. Leave **Include categories** checked to keep ordinary
 categories. Leave **Include opening balance** checked to include an opening.
 A range that covers the whole account uses the stored opening. A range that
 starts later adds the earlier transactions into the opening, so the balance
-still matches. Uncheck it for no opening line. Transfers are included either
-way. Choose **Export…**, then a new filename. Line breaks in the export
-become spaces. Your transactions in iSpentIt stay as they are. The file is
-plain text. Anyone who has it can read it. When you import it again, each
-account still needs its currency. iSpentIt does not convert amounts.
+still matches. Uncheck it for no opening line.
+
+Transfers keep the other account’s name. For example, export just
+**Chequing** with **Include categories** unchecked. A payment to **Credit
+card** still shows `[Credit card]` in the QIF file, even though you left
+out the card account. The account you’re viewing has no effect on the export.
+
+Choose **Export…**, then a new filename. Line breaks become spaces in
+the copy. When you import it, choose each account’s currency. iSpentIt
+doesn’t convert amounts.
+
+If QIF can’t preserve a name, check which accounts and dates you selected.
+
+- QIF can’t use a slash in a transfer destination. Rename **Joint/House**
+  to **Joint House**, for example, or leave out the affected payments.
+  Turning off categories won’t remove transfer names.
+- If the export uses both **Phone** and **Phone/Mobile**, QIF can read
+  the second name as **Phone** with a class of **Mobile**. Rename one
+  category, narrow the export or uncheck **Include categories**.
 
 **iSpentIt Export…** copies saved **Rules**, **Reports** and **Categories**.
 They start checked. It does not copy transactions, or edits you have not
-saved. Choose **Export…** and a new filename. The file is unencrypted text.
+saved. Choose **Export…** and a new filename.
 If the export fails or you cancel it, an existing file is left as it was.
 
 **iSpentIt Import…** reads that file into the open iSpentIt file. Each section
@@ -153,6 +179,11 @@ disabled ones. If your selection would exceed that limit, select fewer
 rules or delete rules from this file to make room. Choose **Import** when
 you’re ready. **Cancel** stops the step while that is still possible.
 
+If you have Rules or Reports open, the list refreshes after the import
+unless you have unfinished edits. If iSpentIt says the list changed,
+copy any edits you want to keep. Leave that screen and choose
+**Discard all changes**. Return to the updated list and make your edits there.
+
 ## When a file or change needs attention
 
 ### The file will not open
@@ -161,10 +192,14 @@ First check the [opening checks](create-open-file.md#if-it-won-t-open): the
 selected file, password, drive and whether another iSpentIt window has it open.
 Do not delete lock files to get around an “already open” message.
 
-iSpentIt upgrades supported older files when you open them. Keep a copy
-made after a successful close if you want to open the file with your
-previous version. If iSpentIt says the format is unsupported, keep the
+iSpentIt upgrades supported older files when you open them. If you need
+to open a file with your previous version, [make a copy](#keep-a-copy)
+before upgrading. If iSpentIt says the format is unsupported, keep the
 original and use the version that last opened it.
+
+If you [imported a bank statement](import-transactions.md#choose-an-export)
+on another computer, check the version there. You may need to
+[update iSpentIt](#check-for-updates) on this computer too.
 
 If the message says the file failed verification or is damaged, do not keep
 trying to change it. Open a separate copy made after a successful close, as
@@ -209,9 +244,11 @@ On a Mac, choose **About iSpentIt** in the application menu. On Windows and
 Linux, choose **Help → About iSpentIt**. **Copy version information** copies
 the version and build so you can include them in your report.
 **License and terms…** explains that iSpentIt is released under the Unlicense.
-Under **Third-party software…**, choose a component to read its notice. Press
-**Escape** to go back to the version information, then **Escape** again to
-close About.
+Under **Third-party software…**, choose a component to read its notice
+offline. The list depends on which software came with your installation.
+Choose **Source and rebuilding** in that list for source locations and
+build instructions. Press **Escape** to go back to the version information,
+then **Escape** again to close About.
 
 A small made-up example can help explain the problem. Remove names, account details and amounts from screenshots you
 share; do not send passwords, your financial file or bank exports.

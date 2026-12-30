@@ -44,6 +44,13 @@ if(ISPENTIT_IMPORT_UI)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
   set(ISPENTIT_HELP_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/help-bundle")
   set(ISPENTIT_HELP_SAMPLE_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/help-sample-bundle")
+  if(ISPENTIT_MS_STORE)
+    set(ispentit_help_edition store)
+  elseif(ISPENTIT_UPDATES)
+    set(ispentit_help_edition github)
+  else()
+    set(ispentit_help_edition no-updates)
+  endif()
   file(GLOB_RECURSE ISPENTIT_HELP_SOURCES CONFIGURE_DEPENDS
     "${PROJECT_SOURCE_DIR}/manual/*.md" "${PROJECT_SOURCE_DIR}/manual/images/*.png")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -58,6 +65,7 @@ if(ISPENTIT_IMPORT_UI)
   execute_process(
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/prepare_help.py"
             --manual "${PROJECT_SOURCE_DIR}/manual" --output "${ISPENTIT_HELP_BUNDLE}"
+            --edition "${ispentit_help_edition}"
             --context-source "${CMAKE_CURRENT_SOURCE_DIR}/ImportMain.qml"
             --context-source "${CMAKE_CURRENT_SOURCE_DIR}/ReportsWorkspace.qml"
     RESULT_VARIABLE ispentit_help_prepare_result
@@ -254,6 +262,8 @@ if(ISPENTIT_IMPORT_UI)
     qt_add_executable(ispentit_help_tests ../../tests/ui/help_catalog_tests.cpp)
     target_link_libraries(ispentit_help_tests PRIVATE ispentit_help Qt6::Test)
     target_compile_definitions(ispentit_help_tests PRIVATE
+      "EXPECT_GITHUB_HELP=$<BOOL:${ISPENTIT_UPDATES}>"
+      "EXPECT_STORE_HELP=$<BOOL:${ISPENTIT_MS_STORE}>"
       "ISPENTIT_HELP_MANIFEST=\"${ISPENTIT_HELP_SAMPLE_BUNDLE}/manifest.json\""
       "ISPENTIT_HELP_MANUAL_MANIFEST=\"${ISPENTIT_HELP_BUNDLE}/manifest.json\"")
     ispentit_compiler_options(ispentit_help_tests)

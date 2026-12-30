@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -25,6 +26,8 @@ LINK_RE = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 TOKEN_RE = re.compile(r"\x00IMG(\d+)\x00")
+EDITIONS = ("github", "store", "no-updates")
+EDITION_MARKER = re.compile(r"<!-- (help|store):([a-z0-9]+(?:-[a-z0-9]+)*) -->")
 
 
 def fail(message: str) -> None:
@@ -118,6 +121,56 @@ def resolve_inside(source: Path, raw: str, root: Path) -> Path:
     return target
 
 
+def edition_fragment(manual: Path, chapter: Path, edition: str, name: str) -> str:
+    path = manual / "editions" / edition / f"{name}.md"
+    if not path.is_file() or not path.resolve().is_relative_to(manual.resolve()):
+        fail(f"{chapter}: missing or unsafe Help fragment {path}")
+    text = path.read_text(encoding="utf-8")
+    if not text.strip() or text.startswith("---\n") or "<!--" in text or re.search(r"(?m)^#{1,6}\s", text):
+        fail(f"{path}: expected Markdown content without frontmatter, markers or headings")
+
+    # Links in a fragment are relative to its own file on GitHub. Rebase them
+    # before applying the usual topic, section and image checks in the chapter.
+    def rebase(match: re.Match[str]) -> str:
+        raw, separator, anchor = match[2].partition("#")
+        if not raw:
+            return match[0]
+        target = resolve_inside(path, raw, manual)
+        relative = Path(os.path.relpath(target, chapter.parent)).as_posix()
+        return f"[{match[1]}]({relative}{separator}{anchor})"
+
+    return re.sub(r"\[([^\]]*)\]\(([^)\s]+)\)", rebase, text).rstrip("\n")
+
+
+def edition_body(manual: Path, chapter: Path, body: str, edition: str) -> str:
+    """Keep the GitHub chapter readable and select only the installed edition's content."""
+    lines = []
+    block = None
+    for line in body.splitlines():
+        marker = EDITION_MARKER.fullmatch(line)
+        if marker and not block:
+            kind, name = marker.groups()
+            if kind == "store":
+                if edition == "store":
+                    lines.append(edition_fragment(manual, chapter, edition, name))
+            else:
+                block = name
+                if edition != "github":
+                    variant = "no-updates"
+                    if edition == "store" and (manual / "editions" / "store" / f"{name}.md").exists():
+                        variant = "store"
+                    lines.append(edition_fragment(manual, chapter, variant, name))
+        elif line == "<!-- /help -->" and block:
+            block = None
+        elif "<!--" in line or (block and HEADING_RE.match(line)):
+            fail(f"{chapter}: unexpected marker or conditional heading {line!r}")
+        elif not block or edition == "github":
+            lines.append(line)
+    if block:
+        fail(f"{chapter}: unclosed Help block {block}")
+    return "\n".join(lines)
+
+
 def plain_text(markdown: str) -> str:
     """Readable text for the bundled Markdown subset; code keeps literal symbols."""
     literals: list[str] = []
@@ -182,11 +235,15 @@ def validate_context_sources(topics: list[dict], sources: list[Path]) -> None:
                 fail(f"{source}: context target {target} is not a bundled section")
 
 
-def build(manual: Path, output: Path, context_sources: list[Path] | None = None) -> None:
+def build(manual: Path, output: Path, context_sources: list[Path] | None = None, *, edition: str = "github") -> None:
     if not manual.is_dir():
         fail(f"{manual} is not a Help source directory")
+    if edition not in EDITIONS:
+        fail(f"Unknown Help edition {edition}")
     topics = []
     for path in sorted(manual.rglob("*.md")):
+        if path.is_relative_to(manual / "editions"):
+            continue
         text = path.read_text(encoding="utf-8")
         if not text.startswith("---\n"):
             continue
@@ -200,7 +257,7 @@ def build(manual: Path, output: Path, context_sources: list[Path] | None = None)
             order = int(fields["order"])
         except ValueError:
             fail(f"{path}: order must be a whole number")
-        rewritten, sections = parse_sections(body, path)
+        rewritten, sections = parse_sections(edition_body(manual, path, body, edition), path)
         keywords = [part.strip() for part in fields.get("keywords", "").split(",") if part.strip()]
         topics.append({
             "path": path.resolve(),
@@ -312,10 +369,11 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Prepare the iSpentIt Help bundle")
     parser.add_argument("--manual", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--edition", choices=EDITIONS, default="github")
     parser.add_argument("--context-source", action="append", default=[], type=Path)
     args = parser.parse_args(argv)
     try:
-        build(args.manual, args.output, args.context_source)
+        build(args.manual, args.output, args.context_source, edition=args.edition)
     except PrepareError as error:
         print(error, file=sys.stderr)
         return 1

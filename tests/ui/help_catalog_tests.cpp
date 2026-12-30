@@ -69,6 +69,17 @@ private slots:
             QVERIFY(!result.value("message").toString().isEmpty());
         }
     }
+    void onlyInstalledEditionIsSearchable() {
+        HelpCatalog catalog;
+        QVERIFY(catalog.load(QStringLiteral(ISPENTIT_HELP_MANUAL_MANIFEST)));
+        QCOMPARE(!catalog.search(QStringLiteral("GitHub")).isEmpty(), bool(EXPECT_GITHUB_HELP));
+        QCOMPARE(!catalog.search(QStringLiteral("Microsoft Store")).isEmpty(), bool(EXPECT_STORE_HELP));
+        const auto picture = [&](const QString& file) {
+            return catalog.resolveLink("look-after-your-work", "help-image:" + file).value("ok").toBool();
+        };
+        QCOMPARE(picture("settings.png"), bool(EXPECT_GITHUB_HELP));
+        QCOMPARE(picture("settings-no-updates.png"), !bool(EXPECT_GITHUB_HELP));
+    }
     void introductionIsTheShippedTopic() {
         HelpCatalog catalog;
         QVERIFY(catalog.load(QStringLiteral(ISPENTIT_HELP_MANUAL_MANIFEST)));

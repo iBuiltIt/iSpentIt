@@ -2352,6 +2352,7 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(root,"removeSelected"));QTRY_VERIFY_WITH_TIMEOUT(!m.busy(),30000);QVERIFY2(m.error().isEmpty(),qPrintable(m.error()));
         QTRY_VERIFY(dialog->property("visible").toBool());
         QVERIFY(keep->property("visible").toBool() && both->property("visible").toBool());
+        checkDialogButtons(dialog,{"confirmKeepLinkedEntry","confirmDeleteBothEntries"});
         QCOMPARE(m.state().value("deletionPreview").toMap().value("otherAccount").toString(),QString("Savings"));
         QVERIFY(QMetaObject::invokeMethod(dialog,"close"));
         QVERIFY(!dialog->property("visible").toBool());QCOMPARE(m.state().value("balance").toString(),QString("-14.00"));

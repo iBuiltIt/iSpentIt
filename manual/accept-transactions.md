@@ -96,8 +96,8 @@ own **Save**, **Discard** or **Stay** decision.
 When you quit with new transactions, iSpentIt asks **Accept transactions before
 quitting?**
 
-![Quit prompt offering Accept and quit, Quit without accepting, and Cancel.](images/accept-quit.png)
-*Leaving transactions new does not remove them.*
+![Quit prompt over the new Bus fare entry, with Accept and quit, Quit without accepting and Cancel.](images/accept-quit.png)
+*Quit without accepting keeps the 3.00 bus fare in the balance and leaves it New for next time.*
 
 - **Accept and quit** starts acceptance across all accounts. If Review needs
   a decision or acceptance fails, iSpentIt stays open so you can deal with it.

@@ -53,7 +53,7 @@ With several splits it moves to that split’s memo. Tab with no match
 restores the category and moves on. Enter with no match stays in the
 field. Shift+Tab moves back.
 
-![Market transaction editor with gro typed in its category field and Groceries offered below.](images/categories-completion.png)
+![Market transaction with gro in the category field and Groceries highlighted in the suggestions.](images/categories-completion.png)
 *Choose a suggestion to use that category. Typing a name alone does not create one.*
 
 For an existing transaction, choosing a category saves the complete
@@ -80,7 +80,7 @@ are no matches, the picker stays open. Press **Escape** or click outside to clos
 For ordinary entries with one split each, the change saves for the
 whole selection. New and accepted transactions can be selected together.
 
-![Change category picker with a filter and the list of categories and account destinations.](images/categories-menu.png)
+![Change category with Uncategorized highlighted and Chequing marked as an account below the ordinary categories.](images/categories-menu.png)
 *Check the destination before choosing an item marked [Account].*
 
 For a single split transaction, iSpentIt asks **Choose split**. Pick the
@@ -161,9 +161,11 @@ Income check. See [Copy transactions or saved definitions](backup-recovery.md#co
 
 Right-click an ordinary category for these actions:
 
-- **Rename:** edit its name and press Enter—for example, change
-  Food: Meals out to Food: Eating out. Transactions using that
-  category show the new name; you don’t need to assign them again.
+- Choose **Rename**, edit the name and press Enter. For example,
+  rename Travel to Trips. Every split assigned to Travel now belongs
+  to Trips, including purchases you haven’t accepted yet. Even if
+  you later add an account called Travel, those purchases still count
+  as spending in Trips. Reports and QIF exports use the new name.
 - **Archive:** stop offering the category for new assignments while
   keeping it on transactions that already use it.
 - **Unarchive:** check **Show archived**, right-click the archived
@@ -180,8 +182,8 @@ before it clears both for the whole file. Choose **Cancel** to keep
 the category and your history. If iSpentIt doesn’t need to clear your history,
 it deletes the category as soon as you choose the action.
 
-![Delete category confirmation warning that Undo and Redo for the file will be cleared.](images/categories-delete.png)
-*Delete only when you’re ready to clear Undo and Redo for this file.*
+![Food: Eating out selected behind a Delete category warning that Undo and Redo for the file will be cleared.](images/categories-delete.png)
+*Here, Food: Meals out has been renamed to Food: Eating out. Choose Cancel if you still need Undo or Redo.*
 
 Archive and Unarchive take effect when you choose them.
 Account rows cannot be renamed or removed here; use their account menu.

@@ -59,8 +59,8 @@ If asked **Choose the transaction to keep**, choose the entry whose
 current details you want to retain. Its payee, memo, categories and
 splits stay; Merge does not combine everyone’s edited fields.
 
-![Choose the transaction to keep dialog offering the Market groceries and Market entries for the same 42.18 purchase.](images/review-keep.png)
-*Choose the Market entry with the details you want to keep.*
+![Choose the transaction to keep offers Market and Market groceries for the same 42.18 purchase. Two of the three rows are checked.](images/review-keep.png)
+*Choose the entry with the details you want to keep. The unchecked transaction stays separate.*
 
 With one accepted entry, iSpentIt normally keeps that entry without
 asking. A manually entered transaction takes priority when matching
@@ -112,11 +112,12 @@ payment. If another pending link already uses that entry, its checkbox
 is dimmed. You can still read the details or use **Inspect**. Release
 the other choice to make the entry available again.
 
-![Review with a checked transfer partner and Apply decisions and Clear selection in the header.](images/review-link.png)
-*Check the pending decisions before saving them.*
+![Review with the 36.18 Credit card deposit checked as a match for the 36.18 Chequing withdrawal a day earlier.](images/review-link.png)
+*Check both sides of the payment before choosing Link.*
 
 - Uncheck the selected partner to set **Not this transfer**. Use
   **Mark not a transfer** to set that answer for every partner on the card.
+  Rejecting a match leaves both entries in their accounts.
 - Choose **Decide later** to leave the card out. Unchecking, rejecting,
   or setting a card aside can clear checks that depended on that choice.
   Choosing a partner can suggest new checks on related cards. Review
@@ -129,9 +130,11 @@ the other choice to make the entry available again.
 ![Two withdrawal cards. Deposit one is checked for Withdrawal one and Deposit two is checked for Withdrawal two.](images/review-choices.png)
 *When two same-day withdrawals could each match either deposit, checking one pair can check the only remaining exact pair. Verify both before saving.*
 
-If either transaction has several splits, use **Split to link** where
-shown. Check the parts before linking. A rejected pair stays in its two
-accounts, with neither line treated as ordinary spending.
+If either transaction has several splits, expand the split count to
+check their amounts and memos. Choose the matching part under **Split
+to link** on each side that offers it, then choose **Link**. For example,
+if a 100.00 withdrawal covers two payments of 60.00 and 40.00, link the
+40.00 deposit to the **-40.00** split. Leave the 60.00 for its own match.
 
 Suggestions use the same currency, opposite signs, and dates no more
 than seven calendar days apart. Ordinary spending categories can
@@ -157,12 +160,22 @@ Review may ask you to find its bank match. When you
 you can choose the other account before saving. Both entries appear
 when you save, and one **Undo** removes them together.
 
-When the real posting arrives, linking it replaces the extra generated
-entry where eligible. Read the question’s explanation before confirming;
-this is why an account balance may change when a generated duplicate
-is removed.
+When the bank posting arrives, you may see the payment twice in one
+account. Select a blue-marked row in that ledger. If several matches
+are offered, choose the other row from the list above the transactions.
+**Show match** takes you to it. If you select two rows yourself,
+those rows determine the pair.
 
-When the card shows only the transfer, **Accept without bank match**
+Choose **Merge** and check **Keep** and **Remove** before confirming.
+The bank posting stays and the extra entry iSpentIt created goes away,
+changing the balance. If the split is unclear, open **Review** and use
+**Split to link**.
+
+**Reject all 2 matches**, for example, rejects both suggestions in that
+question, even if you’ve highlighted only one. If another suggestion
+might be right, check it in Review before rejecting the group.
+
+Back in Review, when the card shows only the transfer, **Accept without bank match**
 starts unchecked. Check it to mark that transfer. To check all waiting
 transfers in an account, use **Unmatched transfers in** to pick the
 account that holds the entries iSpentIt created, then choose **Select
@@ -337,7 +350,7 @@ look over the marked transactions. An indigo edge means **Merged**.
 A green edge means the entry is linked to another account. The marks
 can appear on accepted entries and stay when you reopen the file.
 
-![Accepted Market purchase marked Merged after an automatic duplicate merge.](images/review-automatic.png)
+![Indigo edge beside the accepted Market purchase. The status line reports one automatically merged pair.](images/review-automatic.png)
 *The accepted purchase stays, with a mark to help you check the automatic result.*
 
 If you’ve already accepted a transfer, iSpentIt can automatically merge

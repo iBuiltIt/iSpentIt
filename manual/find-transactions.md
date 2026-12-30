@@ -31,7 +31,7 @@ order. Sorting or searching does not recalculate it from the rows
 currently on screen. The sidebar shows the account’s current balance,
 including saved transactions you haven’t accepted yet.
 
-![Credit card ledger showing Market, its refund, and a Corner shop purchase expanded into Groceries and Household splits.](images/transactions-ledger.png)
+![Credit card ledger with Market selected and Corner shop’s saved splits expanded below it, showing Groceries -12.00 and Household -8.00.](images/transactions-ledger.png)
 *Another purchase, 20.00 at Corner shop, is split between Groceries and Household. The card balance is now -56.18.*
 
 ### Look inside a row
@@ -84,12 +84,17 @@ Type `Market` into the search box and choose **Apply**, or press
 **Enter**. The list shows matches in this account. Search includes
 payees, memos and categories, including the parts of a split.
 
-![Search for Market showing the purchase and refund while the Credit card sidebar balance remains -56.18.](images/transactions-search.png)
-*Searching hides the Corner shop purchase; it does not remove it or change the account balance.*
+![Search for Market showing a 42.18 withdrawal and a 6.00 deposit. The Credit card sidebar balance remains -56.18.](images/transactions-search.png)
+*The search hides Corner shop. Its 20.00 still counts in the card balance.*
 
 Capitalization does not matter. Words separated by spaces must all
 match, though they can match different fields. Put a phrase in double
 quotes to find those words together.
+
+You can search for a transaction amount, an individual split or a
+running balance. Try the amount as you see it, such as `1.234,56`, or
+type `1234.56`. In a report’s transaction list, search includes **Account**
+and **In report** in place of the running balance.
 
 For a more focused search, try:
 
@@ -155,9 +160,11 @@ filter)**. **Next possible duplicate** moves to another marked row.
 Press **Command+Z** on a Mac, or **Ctrl+Z** on Windows and Linux, to
 undo the newest saved answer. You can answer the same questions in Review.
 
-A blue edge means a payment appears twice in this account. Select the two
-rows and choose **Merge**, or press **Alt+M** on Windows and Linux or
-**Option+M** on a Mac. After a merge, the entry iSpentIt kept has an indigo
+A blue edge means a payment appears twice in this account. Select one
+row and [check its possible matches](review-duplicates-transfers.md#if-ispentit-created-the-other-side),
+or select the two rows together. Choose **Merge**, or press **Alt+M**
+on Windows and Linux or **Option+M** on a Mac.
+After a merge, the entry iSpentIt kept has an indigo
 edge. A green edge marks a linked transfer. Rest the
 pointer on the green mark to see the other account. These result marks
 remain until **Accept transactions**. Automatic Merge or Link can also

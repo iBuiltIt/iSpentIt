@@ -18,6 +18,11 @@ Choose **Apply** or press **Enter**. These examples search the ledger;
 - `Market groceries` requires both words. One can match the payee and
   the other a memo or category.
 - `"Corner shop"` finds that phrase together in one field.
+- `1234.56` finds the amount even if your file displays `1.234,56`.
+  You can search for the displayed form too.
+- In January’s [Groceries transactions](reports.md#open-the-transactions-behind-an-amount),
+  `"Credit card" -6.00` finds the Market refund. **Account** supplies
+  the name and **In report** shows the refund as negative spending.
 
 Ordinary search uses the transaction’s current text, including split
 categories and memos. A space means “and”; `OR` and `NOT` are not operators.

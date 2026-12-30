@@ -2,13 +2,17 @@
 id: create-open-file
 title: Create or open your file
 order: 2
-keywords: start, setup, new file, open, dataset, password, unlock, location, overwrite, close, switch, welcome
+keywords: start, setup, new file, open, dataset, password, unlock, location, filename, privacy, close, switch, welcome
 ---
 
 # Create or open your file
 
 Start by giving your accounts a home. One iSpentIt file can hold your
 bank accounts, credit cards, and cash together.
+
+<!-- store:first-use -->
+
+You can read the privacy policy offline in **About iSpentIt → Privacy policy…**.
 
 Already have a file? Skip to [Open your file](#open-your-file).
 
@@ -19,12 +23,12 @@ choose **File → Close file** first.
 
 ### Choose a name and place {#choose-a-name-and-place}
 
-Use **Browse new location…** to choose a folder and name your file.
-Something like `Household.ispentit` will be easy to recognize later.
+Use **Browse new location…** to choose a folder and an unused filename,
+such as `Household.ispentit`. If the name is taken, choose a different
+one. iSpentIt won’t replace an existing file.
 
-If that name is already taken, iSpentIt asks whether to **Overwrite**.
-This replaces the existing file and its contents. Choose **Cancel**
-and use another name if you want to keep it.
+If setup was interrupted, it may have left an incomplete file. Use a
+new name when you try again.
 
 ### Set up your first account
 
@@ -40,6 +44,10 @@ and use another name if you want to keep it.
 - **Use default categories:** leave this checked for a starting set
   of categories. You can add or rename categories later.
 
+If your account name matches a default category, choose a more specific
+name, such as **Amazon card** instead of **Amazon**. To keep the account
+name, uncheck **Use default categories** and add your own categories later.
+
 ### Choose password protection
 
 With **Password protection** checked, enter a password of 1 to 64
@@ -52,8 +60,8 @@ in [Settings](backup-recovery.md#change-or-remove-the-password).
 If you uncheck password protection, anyone who has the file or a copy
 can read your financial information.
 
-![New-file setup with Chequing, CAD, date format, default categories, and password protection.](images/create-file-setup.png)
-*The setup choices for our example. Select any picture to enlarge it.*
+![The first account is Chequing in CAD. Use default categories and Password protection are checked.](images/create-file-setup.png)
+*Check the account name, currency and date example before creating the file. Select any picture to enlarge it.*
 
 Scroll down if you cannot see **Create file**.
 
@@ -65,8 +73,8 @@ Choose **Create file** when you’re ready. Your first account opens.
 *Your first account starts with an Opening Balance row and no purchases yet.*
 
 The **left sidebar** holds your accounts and balances. Below them are
-**Import…**, **Review**, **Categories**, **Rules**, **Reports**, and
-**Settings**. We explain each of these later in this guide. To hide the
+**Import…**, **Review**, **Categories**, **Rules**, **Reports**,
+**Change history** and **Settings**. To hide the
 sidebar for a little more room, press **Ctrl+Shift+B** on Windows and Linux
 or **Command+Shift+B** on a Mac. Press the same keys to bring it back.
 

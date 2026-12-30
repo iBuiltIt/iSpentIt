@@ -85,8 +85,8 @@ Synthetic round trips cover current values, splits, transfers, signed exact mone
 period boundaries/openings, optional categories, all definition kinds, duplicate
 names, missing dependencies, Income conflicts, invalid JSON/version, stale preview,
 atomic failure/cancellation and retry. Verify menu/dialog guards and selection states.
-Record actual platforms and limitations. Manual changes are deferred in
-[the backlog](manual-update-backlog.md).
+Record actual platforms and limitations. See the manual’s
+[Copy transactions or saved definitions](../manual/backup-recovery.md#copy-transactions-or-saved-definitions).
 
 ## JSON version 1 wire format
 

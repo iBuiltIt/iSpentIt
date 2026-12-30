@@ -31,9 +31,12 @@ Most controls appear after you open a file.
 - **Open Settings:** choose **Settings** in the left sidebar, or press
   **Command+,** on a Mac or **Ctrl+,** on Windows and Linux. On a Mac
   it is in the iSpentIt menu. On Windows and Linux it is in the File menu.
-- **Change the date or amount format, check for updates, or remember the window position:**
-  open **Settings**.
+- **Date and amount formats and window position** are in **Settings**.
   [Settings choices](backup-recovery.md#adjust-how-you-read-and-enter-amounts).
+<!-- help:update-location -->
+- **Check for updates** by choosing **Settings → Check for updates now**.
+  [Update choices](backup-recovery.md#check-for-updates).
+<!-- /help -->
 - **Change, add, or remove a password:** open **Settings** and use the
   password fields. Copy the file first if you want that copy to keep
   the password it has now.

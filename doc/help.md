@@ -41,8 +41,40 @@ user-visible change in [manual update backlog](manual-update-backlog.md).
 
 Topic and section identifiers stay stable.
 
+## Edition-specific Help
+
+One [manual](../manual/index.md) supplies all builds. The Markdown on GitHub
+describes the direct downloads. CMake selects the installed edition when it
+runs [prepare_help.py](../tools/prepare_help.py).
+
+| Build options | `--edition` | Bundled content |
+| --- | --- | --- |
+| `ISPENTIT_UPDATES=ON` | `github` | GitHub update instructions and Settings with update controls |
+| `ISPENTIT_MS_STORE=ON` with updates off | `store` | First-use consent, Microsoft Store updates and Settings without update controls |
+| Both off | `no-updates` | No built-in update checker and Settings without update controls |
+
+Keep headings, topic metadata and common text in the chapter. Put each
+marker on its own line. Markers cannot nest.
+
+- Wrap direct-download content in `<!-- help:updates -->` and `<!-- /help -->`.
+  The name selects a [replacement for builds without the updater](../manual/editions/no-updates/updates.md).
+  Store builds use that replacement unless a [Store override](../manual/editions/store/updates.md)
+  exists under the same name. Both share the [Settings picture and caption](../manual/editions/no-updates/settings.md).
+- Insert Store-only content with a single `<!-- store:first-use -->`
+  marker pointing to [first-use.md](../manual/editions/store/first-use.md).
+- Write links relative to each Markdown file. The preparer selects the
+  edition before validating links and contextual targets, building search
+  text and copying the referenced pictures. Unused alternatives stay out of
+  the application.
+
+Run `python3 tests/ui/help_prepare_tests.py` to check all three editions,
+including navigation, search text and picture selection. `help.catalog`
+checks search and picture links against the configured build. Use the
+[capture workflow](manual-update-backlog.md#recapturing-pictures) for new
+screenshots.
+
 ## Scope
 
-A public documentation site, platform-specific manuals, printing or PDF export,
-translations, interactive tours, executable examples, runtime AI answers, and
-a separate help updater.
+A public documentation site, separate manuals per platform, printing or PDF
+export, translations, interactive tours, executable examples, runtime AI
+answers and a separate Help updater remain outside the current scope.

@@ -94,13 +94,14 @@ works too.
 To change the order of active accounts, drag one above or below another.
 The line shows where it will go. Press **Escape** while dragging to cancel.
 
-![Chequing’s right-click menu with Rename, Archive, Delete, Correct opening and Reassign currency.](images/accounts-menu.png)
+![Chequing’s right-click menu with Import highlighted above options including Rename, Archive, Delete, Correct opening and Reassign currency.](images/accounts-menu.png)
 *Account actions apply to the account you right-click.*
 
 ### Rename or put an account aside {#rename-or-put-an-account-aside}
 
-Choose **Rename…**, enter the new name, and choose **OK**. Earlier
-names still identify the account when matching imports.
+Choose **Rename…**, enter the new name, and choose **OK**. An earlier name
+can still suggest this account when you import a statement. Check the
+destination before confirming.
 
 Choose **Archive** when you no longer use an account. It moves under
 **Archived**, where you can still read it. Right-click it and choose

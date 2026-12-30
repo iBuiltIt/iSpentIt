@@ -42,7 +42,7 @@ This may not be for everyone. It is for me, and I hope it is for you. I started 
 
 ## The manual
 
-These pages contain extra markup so they can be compiled into the application's Help, but reading them here gives a good overview of what iSpentIt looks like and how it works.
+These pages describe the GitHub download. The application includes the manual in **Help** so you can read it offline. The Microsoft Store edition includes its own first-use and update instructions.
 
 - [Understand your spending](manual/index.md)
 - [Create or open your file](manual/create-open-file.md)

@@ -1236,8 +1236,9 @@ ApplicationWindow {
     }
     Menu {
         id:accountContext;objectName:"accountContextMenu"
+        width:Math.ceil(Math.max(discardAccountImport.implicitWidth,undoAccount.implicitWidth))+leftPadding+rightPadding
         LedgerMenuItem {objectName:"accountImport";text:"Import…";enabled:!s.readOnly && !workflow.busy;onTriggered:{importTarget=s.accountId;importDialog.open()}}
-        LedgerMenuItem {objectName:"discardImport";text:"Discard new transactions…";enabled:!s.readOnly && !workflow.busy;onTriggered:guard(function(){discardDialog.open()})}
+        LedgerMenuItem {id:discardAccountImport;objectName:"discardImport";text:"Discard new transactions…";enabled:!s.readOnly && !workflow.busy;onTriggered:guard(function(){discardDialog.open()})}
         parent:window.contentItem
         LedgerMenuItem {height:visible?implicitHeight:0;objectName:"renameAccount";text:"Rename…";visible:!!s.accountSelected;enabled:!workflow.busy;onTriggered:guard(function(){renameField.text=s.name||"";renameDialog.open()})}
         LedgerMenuItem {height:visible?implicitHeight:0;objectName:"archiveAccount";text:"Archive";visible:!!s.accountSelected && !s.archived;enabled:!workflow.busy;onTriggered:guard(function(){workflow.command("archive_account",{operation:workflow.newIdentity()})})}
@@ -1245,7 +1246,7 @@ ApplicationWindow {
         LedgerMenuItem {height:visible?implicitHeight:0;objectName:"deleteAccount";text:"Delete…";visible:!!s.accountSelected;enabled:!workflow.busy;onTriggered:guard(function(){workflow.command("preview_account_deletion")})}
         LedgerMenuItem {height:visible?implicitHeight:0;objectName:"correctOpening";text:"Correct opening…";visible:!!s.accountSelected && !s.readOnly;enabled:!workflow.busy;onTriggered:editOpening()}
         LedgerMenuItem {height:visible?implicitHeight:0;objectName:"reassignCurrency";text:"Reassign currency…";visible:!!s.accountSelected && !s.readOnly;enabled:!workflow.busy;onTriggered:guard(function(){currencySearch.text="";currencyDialog.open()})}
-        LedgerMenuItem {height:visible?implicitHeight:0;objectName:"undoAccountCommand";text:"Undo opening or currency…";visible:!!s.undoableAccountOperation;enabled:!workflow.busy;onTriggered:undoEdit()}
+        LedgerMenuItem {id:undoAccount;height:visible?implicitHeight:0;objectName:"undoAccountCommand";text:"Undo opening or currency…";visible:!!s.undoableAccountOperation;enabled:!workflow.busy;onTriggered:undoEdit()}
     }
     function historyAccountsText(action) {
         const names=action && action.accountList || []
@@ -1814,6 +1815,7 @@ ApplicationWindow {
             }
         }
         footer:DialogButtonBox {
+            alignment:Qt.AlignRight;spacing:8
             Button {text:"Cancel";onClicked:deleteSelectionDialog.close()}
             Button {objectName:"confirmDeleteSelection";text:"Delete";visible:!deleteSelectionDialog.linked;enabled:!workflow.busy;onClicked:confirmTransactionDeletion(false,false)}
             Button {objectName:"confirmKeepLinkedEntry";text:"Delete and keep other entry";visible:deleteSelectionDialog.linked;enabled:!workflow.busy;onClicked:confirmTransactionDeletion(true,false)}
@@ -4417,7 +4419,14 @@ ApplicationWindow {
         id:reviewSurvivor;objectName:"reviewSurvivor";title:"Choose the transaction to keep";modal:true;anchors.centerIn:parent;width:Math.min(window.width-64,800);height:Math.min(window.height-64,560)
         contentItem:ColumnLayout {
             Label {objectName:"reviewMergeImpact";Layout.fillWidth:true;wrapMode:Text.Wrap
-                text:"Merge these "+(reviewPending.selected||[]).length+" transactions into 1."+((reviewPending.groupSize||0)>(reviewPending.selected||[]).length?" The other "+(reviewPending.groupSize-reviewPending.selected.length)+" transactions will remain unchanged.":"")}
+                text: {
+                    const selected = (reviewPending.selected || []).length
+                    const remaining = (reviewPending.groupSize || 0) - selected
+                    const merge = "Merge these " + selected + " transactions into 1."
+                    if (remaining === 1) return merge + " The other transaction will remain unchanged."
+                    return remaining > 1 ? merge + " The other " + remaining + " transactions will remain unchanged." : merge
+                }
+            }
             UsableScrollView {id:survivorScroll;Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth
                 ColumnLayout {width:survivorScroll.availableWidth;spacing:12
                     Repeater {model:reviewSurvivors;delegate:RowLayout {
@@ -4836,11 +4845,12 @@ ApplicationWindow {
             }
             Item {Layout.fillWidth:true}
         }
+        TextMetrics {id:reviewStatusSize;font:window.font;text:"Accepted"}
         Item {Layout.fillWidth:true;Layout.preferredHeight:visible?30:0;visible:reviewQuestions.count>0;clip:true
             RowLayout {x:-reviewQuestions.contentX;
                 width:reviewQuestions.contentWidth-24;height:30
                 Item {Layout.preferredWidth:32}
-                Label {text:"Status";font.bold:true;Layout.preferredWidth:65}
+                Label {text:"Status";font.bold:true;Layout.preferredWidth:reviewQuestions.statusWidth}
                 Label {text:"Date";font.bold:true;Layout.preferredWidth:95}
                 Label {text:"Account";font.bold:true;Layout.preferredWidth:105}
                 Label {text:"Payee";font.bold:true;Layout.fillWidth:true;Layout.minimumWidth:100}
@@ -4855,6 +4865,7 @@ ApplicationWindow {
         ListView {
             Layout.fillWidth:true;Layout.fillHeight:true
             id:reviewQuestions;objectName:"reviewQuestions";
+            readonly property int statusWidth: Math.max(65, Math.ceil(reviewStatusSize.advanceWidth) + 8)
             activeFocusOnTab:true;Accessible.role:Accessible.List;Accessible.name:"Review questions"
             Keys.onPressed:function(event){
                 if(event.key===Qt.Key_Up || event.key===Qt.Key_Down){currentIndex=Math.max(0,Math.min(count-1,currentIndex+(event.key===Qt.Key_Down?1:-1)));positionViewAtIndex(currentIndex,ListView.Contain);event.accepted=true}
@@ -4958,7 +4969,7 @@ ApplicationWindow {
                         CheckBox {objectName:"reviewRowSelect_"+reviewRow.index;anchors.centerIn:parent;enabled:!workflow.busy;checked:questionCard.chosen.some(row=>row.key===reviewRow.modelData.key);visible:questionCard.modelData.kind==="same" && questionCard.modelData.rows.length>2;onClicked:questionCard.toggle(reviewRow.modelData,checked);Accessible.name:"Select transaction "+reviewRow.modelData.payee}
                         CheckBox {anchors.centerIn:parent;enabled:!workflow.busy && reviewLinkAvailable(questionCard.modelData,reviewRow.index);opacity:enabled?1:0.35;objectName:"reviewLinkCandidate_"+reviewRow.index;visible:questionCard.modelData.kind==="link" && reviewRow.index>0;checked:questionCard.counterpart===reviewRow.index;Accessible.name:"Link to "+reviewRow.modelData.accountName+" "+reviewRow.modelData.payee;onClicked:{selectReviewLink(questionCard.modelData.key,reviewRow.index);checked=Qt.binding(function(){return questionCard.counterpart===reviewRow.index})}}
                         }
-                        Label {text:reviewRow.modelData.committed?"Accepted":"New";Layout.preferredWidth:65}
+                        Label {objectName:reviewRow.modelData.committed?"reviewAcceptedStatus":"reviewNewStatus";text:reviewRow.modelData.committed?"Accepted":"New";Layout.preferredWidth:reviewQuestions.statusWidth}
                         Label {text:reviewRow.modelData.date;Layout.preferredWidth:95;textFormat:Text.PlainText}
                         Label {text:reviewRow.modelData.accountName;Layout.preferredWidth:105;elide:Text.ElideRight;textFormat:Text.PlainText}
                         Label {text:reviewRow.modelData.payee;Layout.fillWidth:true;Layout.minimumWidth:100;elide:Text.ElideRight;textFormat:Text.PlainText;MouseArea {anchors.fill:parent;onDoubleClicked:questionCard.modelData.issueAction==="inspect"?openReviewIssue(questionCard.modelData):inspectReviewTransaction(reviewRow.modelData)}}

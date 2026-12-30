@@ -53,6 +53,25 @@ class CaptureManualImageTests(unittest.TestCase):
                 capture.listed_functions("\n".join(available) + "\nextraChapterWalkthrough()\n")
             )
 
+    def test_settings_variants_are_required_together(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manual = Path(directory) / "manual"
+            variant = manual / "editions" / "no-updates" / "settings.md"
+            variant.parent.mkdir(parents=True)
+            (manual / "settings.md").write_text(topic("settings", "settings.png"), encoding="utf-8")
+            variant.write_text("![Settings](../../images/settings-no-updates.png)", encoding="utf-8")
+            expected = capture.linked_images(manual)
+            self.assertEqual(expected, ["settings.png", "settings-no-updates.png"])
+            output = Path(directory) / "staging"
+            output.mkdir()
+            (output / "settings.png").write_bytes(b"only one edition")
+            with self.assertRaises(capture.CaptureError):
+                capture.install_images(expected, output, manual / "images")
+            self.assertFalse((manual / "images").exists())
+            variant.write_text("![Outside](../../../images/settings.png)", encoding="utf-8")
+            with self.assertRaises(capture.CaptureError):
+                capture.linked_images(manual)
+
     def test_assess_reports_missing_and_unexpected_pictures(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)

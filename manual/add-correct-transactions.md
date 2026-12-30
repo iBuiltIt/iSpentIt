@@ -75,6 +75,11 @@ When you leave an unfinished edit, **Save** keeps it and continues,
 **Discard** abandons the unsaved changes and continues, and **Stay**
 returns you to the editor. None of these choices reverses an earlier save.
 
+If iSpentIt says **The transaction changed**, make a note of the
+correction you wanted. Discard the unfinished edit and reopen the
+transaction. Check its current details and enter only the changes
+you still need.
+
 ### Choose a date
 
 Type the date in your file’s chosen format, or select the calendar button
@@ -161,14 +166,22 @@ and choose **Restore imported values…**. Read the confirmation before
 continuing: this replaces their current dates, payees, memos, amounts
 and splits with the imported values.
 
+Restore matches ordinary categories by name, ignoring differences
+in capitalization. If a name is unavailable or now belongs to an account, none
+of the selected entries change. Open the affected transaction and
+use **Restore imported values** in its editor. Check the splits and
+choose an available category or **Uncategorized** for the split named
+in the message. For example, if you renamed Travel to Trips, choose
+**Trips** for that expense.
+
 Manually entered transactions cannot use Restore, even if Review later
 attached an imported transaction to them. Transfer relationships can also
 prevent restoration. Use **Set payee…** if that is all you need to change.
 
 ## Change a selection or delete entries {#change-a-selection-or-delete-entries}
 
-Select the rows you want, then right-click **Rename payee…** to give them
-the same payee. This changes all selected entries together. Use the
+Select the rows you want, then right-click and choose **Set payee…** to
+give them the same payee. This changes all selected entries together. Use the
 selection methods in [Find your way around transactions](find-transactions.md).
 
 **Set memo…** sets the memo on the selected transactions. Memos on
@@ -199,8 +212,8 @@ for each choice.
   transfer destination if it has one. Otherwise it becomes **Uncategorized**.
 - **Delete both entries** removes the pair from both accounts.
 
-![Delete linked transaction question showing the other entry, the balance changes, and both deletion choices.](images/editing-delete-linked.png)
-*Check what each choice does to both accounts before you delete.*
+![Delete linked transaction showing how each choice changes the Chequing and Credit card balances.](images/editing-delete-linked.png)
+*Read the balance changes above the buttons. Here, keeping the other entry leaves the Credit card balance unchanged.*
 
 One **Undo** reverses the deletion, including changes in the other
 account. If a bank match blocks deletion, settle it in Review first.
@@ -286,7 +299,13 @@ Merge or Link marks it cleared.
 ### Change history
 
 Choose **Change history** in the sidebar to see saved actions across all
-accounts, newest first. Open a row to read the transactions it changed.
+accounts, newest first. From a report’s transaction list, this takes
+you out of the list. Wait for **Loading change history…** to finish.
+If the history couldn’t load, choose **Change history** again.
+**No applied changes to undo** means the list loaded and there’s
+nothing left to undo.
+
+Open a row to read the transactions it changed.
 Only the newest action offers **Undo** here. Pending **Redo** actions appear
 in a separate list, with the next one first.
 
@@ -298,8 +317,8 @@ to remove the entry itself.
 If iSpentIt says it couldn’t verify the file’s rule history during
 Redo, the Undo is still in effect.
 
-![Change history showing saved actions across the file, newest first.](images/change-history.png)
-*Use History to check what the next Undo will change, including work in other accounts.*
+![Change history with Accept transactions first, then Import file and Correct opening.](images/change-history.png)
+*Here, the next Undo returns three transactions to New. Undo the import separately if you also want to remove them.*
 
 Transaction details include the date, payee, category, amount and whether
 the entry is New, Accepted or Removed. **Show in ledger** opens the selected

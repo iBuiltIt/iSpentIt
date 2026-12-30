@@ -25,10 +25,10 @@ Choose **Reports** in the sidebar, then **New report**.
 5. Set the **Main period** From **2026-01-01** through **2026-01-31**.
 6. Choose **Add comparison** and set its dates to **2026-02-01** through
    **2026-02-28**.
-7. On the report’s row, choose **Save and show**.
+7. Scroll back up to the report’s row and choose **Save and show**.
 
-![Household spending report details. Groceries and Household are checked, the Income group is clear, and the chart is Bar — grouped periods.](images/reports-editor.png)
-*The Income checkbox above the list selects that group.*
+![Household spending with Credit card and Chequing selected, Groceries and Household checked, and the Income group clear.](images/reports-editor.png)
+*Check both accounts and the two spending categories before comparing January and February.*
 
 The screenshots use the earlier Market purchase and refund, plus Corner shop’s
 12.00 Groceries / 8.00 Household split. To try the February comparison,
@@ -173,8 +173,8 @@ there are no nonzero category amounts to draw.
 Double-click a **category amount** in the period you want to inspect.
 Double-click a **Total amount** for all selected categories in that period.
 
-![January Groceries transactions with a top-bar Back button, Account and In report columns, and Corner shop’s two splits open for editing.](images/reports-transactions.png)
-*Corner shop’s full withdrawal is 20.00, but only its 12.00 Groceries split belongs in this cell.*
+![January Groceries totals 48.18. The Corner shop editor shows a dot beside the -12.00 Groceries split and none beside Household.](images/reports-transactions.png)
+*The full withdrawal is 20.00. Only 12.00 counts toward Groceries.*
 
 Each transaction appears once. **Withdrawal** and **Deposit** describe the
 whole transaction; **In report** shows its contribution to this result, with
@@ -182,20 +182,29 @@ the report’s spending signs. Included splits have a dot beside them; hover
 for **Included in this report cell**. This list has no running account balance
 or Opening Balance row.
 
-You can [edit a transaction](add-correct-transactions.md) here. Saved changes
-and available Undo actions update the report. If you move a transaction outside
-the selected dates or categories, it stays in this opened list as **No longer
-included**, so you can check your change. Deleted transactions disappear unless
-restored with Undo.
+Clear search to check the total. Add the **In report** amounts,
+including their signs. Here, 12.00 − 6.00 + 42.18 gives 48.18.
+You can search by **Account** or **In report** as well as by payee,
+category or amount. Click the **Account** heading to sort by account.
+
+The list and total update together after you [edit a transaction](add-correct-transactions.md),
+apply rules or use **Undo** or **Redo**. For example, if you move the
+Market purchase from Groceries to Household, its row stays visible
+with zero beside **No longer included**. Groceries falls to 6.00.
+Undo brings it back to 48.18. An entry that starts counting again
+appears even if its account had no rows when you opened the list.
+Deleted entries disappear unless you undo the deletion.
+
+You can read transactions from archived accounts here, even if every
+account is archived. To edit one, reactivate its account first.
 
 Use **Back** in the top bar to return to the results. Use **Forward**
 to reopen the same report amount with the transactions that match it now.
+If no account was selected when you opened the list, Back leaves
+the account selection empty.
 An unfinished edit asks for Save, Discard or Stay before you leave.
 The [Back and Forward keys](keyboard-mouse.md#find-and-move-around)
 work here too.
-
-Search here only narrows the transactions you opened. Click the
-**Account** heading to sort by account.
 
 **Change category…**, **Set payee…**, and **Set memo…** can update
 entries from several accounts together, with one save and one Undo.
@@ -216,7 +225,7 @@ then choose **Save, apply and back** to return to these transactions with
 the report refreshed. The rule starts with All accounts selected, so narrow
 that choice if you intend to change only one account.
 
-![Report transaction list with an open menu starting with Create rule and Change category, with Set payee farther down.](images/reports-menu.png)
+![Corner shop selected in report transactions. Its menu starts with Create rule and Change category, with Set memo and Set payee below.](images/reports-menu.png)
 *Create a rule from a report transaction without opening its editor.*
 
 You can drag the right edge of a column heading to make more room, just as
@@ -234,8 +243,8 @@ Use **Previous page** and **Next page** to read the preview. Choose
 pages. **Fit on one page** puts the whole report on one sheet. If the
 preview warns that the text is small, try **Readable pages**.
 
-![Save report as PDF preview with paper, orientation and layout choices, page controls, and the Save to field.](images/reports-pdf.png)
-*Check the preview and where the PDF will be saved.*
+![Save report as PDF preview showing two pie charts above the category totals, with Readable pages selected.](images/reports-pdf.png)
+*Use the table for exact amounts. With many categories, the smallest pie slices can be hard to see.*
 
 Different currencies appear separately. When comparisons need more
 room across the page, each group repeats the main period so you can
@@ -273,6 +282,12 @@ unfinished report. **Discard all changes** restores the saved reports.
 **Cancel**, and Escape, keep you in Reports. Use the selected report’s
 own **Discard changes** or **Discard draft** to drop only its edits.
 
+If you import reports while editing, the list updates automatically
+when you have no unsaved changes. If you see **Reports changed**, make
+a note of every edit you want to keep. Leave Reports, choose **Discard
+all changes**, then return to Reports. Check the imported reports
+before reapplying your edits.
+
 Printing a report is not available. **File → iSpentIt Export…** can copy
 the saved report. It does not copy the transactions.
 
@@ -282,8 +297,9 @@ the saved report. It does not copy the transactions.
   Choose **Refresh report** before opening another amount.
 - **No accounts selected. Edit the report to choose accounts.** Return to
   the report’s settings and check at least one account.
-- **A saved edit could not refresh the report:** return to the report and choose
-  **Refresh report**. Do not repeat the financial edit just to refresh the screen.
+- **The report could not refresh.** The total and transactions stay hidden
+  until iSpentIt can recalculate them. Return to the report and choose
+  **Refresh report**. Don’t repeat a saved edit to refresh the screen.
 - **A selected account or category is no longer available:** return to the
   report’s settings and correct the selection.
 - **An empty or unexpected result:** check the accounts and dates shown in

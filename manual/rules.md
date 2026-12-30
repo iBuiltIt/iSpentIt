@@ -2,7 +2,7 @@
 id: use-rules
 title: Use rules for repeated categorization
 order: 9
-keywords: rules, repeated, categorization, pattern, regular expression, preview, enabled, original payee
+keywords: rules, repeated, categorization, pattern, regular expression, preview, enabled, original payee, order, move, position
 ---
 
 # Use rules for repeated categorization
@@ -27,8 +27,8 @@ Select **Credit card**, then **Rules** in the sidebar. Choose **New rule**.
 5. Under **Changes**, choose **Groceries** in Category. Leave the payee
    and memo templates empty to keep that text as it is.
 
-![Rules workspace with Market groceries selected, a whole-field Market pattern and Groceries as its category.](images/rules-editor.png)
-*The rule’s name helps you find it later. Its pattern decides what matches.*
+![Market groceries is rule 1. It matches the whole payee field against Market and assigns Groceries.](images/rules-editor.png)
+*The number shows the rule’s position. Move… becomes available when you have a second rule.*
 
 Choose an existing ordinary category. If it is missing, create it in
 [Categories](categories.md) first. Every rule needs a category, even if
@@ -129,10 +129,27 @@ that memo could give it Groceries while leaving the -8.00 Household part alone.
 In our earlier example both parts already have categories, so neither needs a rule.
 
 Split rules run first, then Transaction rules fill what is still Uncategorized.
-Within each kind, list order matters: the first eligible match assigns the
-category. Select a rule and use **Up** and **Down** to put specific rules ahead of
-broader ones, then save the change. Applying one selected rule still respects earlier saved
-rules: it does not take a match that an earlier rule would categorize.
+Within each kind, the first eligible match assigns the category. Put specific
+rules ahead of broader ones. Even when you apply one rule, earlier saved
+rules get first choice.
+
+The **Rules** heading counts the whole list, including disabled rules and
+your new draft. Removed rules have a separate count. Searching keeps the
+same total and row numbers. **Up** and **Down** move one place in the full
+list, even if a search has hidden the next row. To keep a move, select the
+rule you moved and choose **Save rule**.
+
+Suppose you have four Transaction rules. Rule 3 matches any payee containing
+**Market** and assigns Groceries. You want purchases at **Market Café** to
+go under **Dining & Restaurants** instead.
+
+1. Choose **New rule** and name it **Market Café**. Match the transaction
+   payee against `Market Café` and choose **Dining & Restaurants**.
+2. On the new row, choose **Move…**. Enter `3` in **Move to position**
+   and press **Enter**. The old rule 3 is now rule 4.
+3. With the new rule selected, choose **Preview**. Check that only café
+   purchases appear. Preview uses the saved versions of the other rules.
+4. Choose **Save rule** to keep the rule and its position.
 
 ## Keep and change your rules {#keep-and-change-your-rules}
 
@@ -156,17 +173,25 @@ rule** starts a new draft from one of them.
 
 If you leave Rules with unfinished changes, iSpentIt asks what to do.
 
-![Save changes before leaving Rules, with Save all changes, Discard all changes and Cancel.](images/rules-leave.png)
-*Cancel keeps you in Rules with your unfinished edits.*
+![Market groceries revised is marked Edited. The choices are Save all changes, Discard all changes and Cancel.](images/rules-leave.png)
+*Choose Cancel to keep working on the rule.*
 
 **Save all changes** checks and saves every unfinished rule edit before
 leaving. It does not apply those rules to transactions. **Discard all
 changes** drops the unfinished edits. **Cancel**, and Escape, keep you in
-Rules. If Save finds a problem, correct the rule it shows and try again.
+Rules.
+
+If **Save all changes** finds a missing category, the question closes
+and the rule opens at **Category**. Your edits are still there. Choose
+an existing category, then leave Rules and save again.
 
 **File → iSpentIt Export…** can copy saved rules to another iSpentIt file.
 See [Copy transactions or saved definitions](backup-recovery.md#copy-transactions-or-saved-definitions).
-Importing those rules does not apply them.
+Imported rules go at the end of the list. Importing them does not apply them.
+
+If you see **Rules changed** after an import, copy any unfinished edits
+you want to keep. Leave Rules and choose **Discard all changes**. Open
+Rules again, check the updated list and re-enter your edits.
 
 ## If the matches aren’t what you expected
 
