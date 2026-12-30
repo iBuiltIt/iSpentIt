@@ -1,6 +1,6 @@
 # Project status
 
-iSpentIt 1.0.9 is in preparation. It uses rules database version 2.
+iSpentIt 1.0.9 is the latest stable GitHub release. It uses rules database version 2.
 Authenticated version-1 files upgrade transactionally. The rules-off build still writes version 69. iSpentIt
 JSON exchange remains version 1. See [release schema](release-schema.md) and
 [file exchange](file-exchange.md). For implementation work, use the
@@ -10,6 +10,35 @@ JSON exchange remains version 1. See [release schema](release-schema.md) and
 that uses the file.** Make a separate copy after a successful close.
 Older builds cannot verify [new statement imports](statement-profile.md#admitted-messages).
 Existing imports retain their original interpretation.
+
+## GitHub release 1.0.9 — 2026-12-30 UTC
+
+[iSpentIt 1.0.9](https://github.com/iBuiltIt/iSpentIt/releases/tag/v1.0.9)
+was published from tag `v1.0.9` at
+commit [`3798c91`](https://github.com/iBuiltIt/iSpentIt/commit/3798c91518d68d8dd68681356391b2747f2e3e30).
+In iSpentIt 1.0.7 or 1.0.8, open Settings, choose **Check for updates now**,
+then **Install**. Users of SpentIt 1.0.6 or earlier need to install manually.
+
+- [Mac Apple Silicon DMG](https://github.com/iBuiltIt/iSpentIt/releases/download/v1.0.9/iSpentIt-1.0.9-macos-arm64.dmg)
+- [Windows x64 installer](https://github.com/iBuiltIt/iSpentIt/releases/download/v1.0.9/iSpentIt-1.0.9-windows-x64-setup.exe)
+- [Linux x86-64 installer](https://github.com/iBuiltIt/iSpentIt/releases/download/v1.0.9/iSpentIt-1.0.9-linux-x64-setup.run)
+- [SHA256SUMS](https://github.com/iBuiltIt/iSpentIt/releases/download/v1.0.9/SHA256SUMS)
+
+All three installers matched their build hosts’ sizes and SHA-256 hashes.
+Each contained the GitHub Help edition and the expected 56 pictures.
+Dependencies and offline notices matched the reviewed profiles. GitHub
+reported matching sizes and digests for all four assets. All four public
+downloads matched the staged files byte for byte.
+
+Apple notarized the Mac app and DMG. Both passed stapled ticket and
+Gatekeeper checks on macOS 27.2.1. All 300 Mac Release tests passed
+with default fault sweeps, including reruns of UI and diagnostics tests.
+A disposable build of the 1.0.8 Mac updater verified the public 1.0.9
+download, closed a synthetic file, installed the release and relaunched
+in smoke mode. The installed executable matched the signed release.
+
+Native Windows and Linux installation, recovery and full release suites
+remain unverified here, as does launch on macOS 14.4.
 
 ## Microsoft Store certification — checked 2026-12-30 UTC
 
