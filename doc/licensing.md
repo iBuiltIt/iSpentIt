@@ -78,7 +78,17 @@ with a fresh build directory. Replace the Qt prefix in `CMAKE_PREFIX_PATH`
 and set `Qt6_DIR` to the modified prefix's `lib/cmake/Qt6`. Keep other
 dependency paths. Leave the Store and package options off. Build
 `ispentit_import_experiment` and run the resulting iSpentIt executable
-outside the store. On Windows put the new Qt bin directory first on PATH.
+outside the store.
+
+On Windows also build the `ispentit_controls_styleplugin` target. Add the
+build directory’s `src/ui/controls` and the modified Qt prefix’s `qml` to
+`QML_IMPORT_PATH`. Add the build directory’s `src/ui`,
+`src/ui/controls/iSpentItControls` and `src/ui/controls` to `PATH`. Keep
+the modified Qt bin directory ahead of other Qt installations and set
+`QT_PLUGIN_PATH` to the modified prefix’s `plugins`. Use compatible x64
+MSVC tools and keep the matching import library and DLL together. The
+tested Qt 6.8.3 Core rebuild used bundled zlib and C++/WinRT enabled.
+
 On Linux update QT_ROOT, the build RPATH and LD_LIBRARY_PATH together.
 On macOS use the new Qt prefix ahead of Homebrew. No publisher signing
 identity or modification of an installed store copy is needed for this build.

@@ -52,7 +52,7 @@ in the packaged `iSpentIt.exe` matched the Windows checkout.
 
 This build includes numbered rule positions and **Move…**, added after the
 [GitHub 1.0.7 release](status.md#github-release-107--2026-12-21-utc).
-Keep it for upgrade testing. Build a fresh 1.0.8 package for publication.
+Keep it as a development baseline. See [project status](status.md) for the certified 1.0.8.0 submission.
 
 The Windows checks used a separate copy signed with a temporary certificate.
 
@@ -109,10 +109,13 @@ with these findings and investigate any differences.
 
 ### Remaining verification
 
-Before submission, rerun WACK on the release candidate and test an
+For each new submission, rerun WACK on the release candidate and test an
 in-place MSIX upgrade, password handling, recovery and the full Rules
 workflow. Check that Explorer opens both `.ispentit` and `.spentit` files
-with spaces in their paths. Store certification and publication are pending.
+with spaces in their paths. Verify [bundled Help](help.md) covers consent
+and Store updates, opens the Settings picture without update controls and
+does not offer GitHub update instructions in search. Use the preceding
+release for upgrade testing. Each submission needs its own certification.
 
 ## Build on Windows x64
 

@@ -1,10 +1,34 @@
 # Project status
 
-iSpentIt 1.0.8 uses rules database version 2. Authenticated version-1 files
-upgrade transactionally. The rules-off build still writes version 69. iSpentIt
+iSpentIt 1.0.9 is in preparation. It uses rules database version 2.
+Authenticated version-1 files upgrade transactionally. The rules-off build still writes version 69. iSpentIt
 JSON exchange remains version 1. See [release schema](release-schema.md) and
 [file exchange](file-exchange.md). For implementation work, use the
 [contract index](README.md) and [build and test guide](building.md).
+
+**Before a new OFX, QFX, QBO or ASO import, update every installation
+that uses the file.** Make a separate copy after a successful close.
+Older builds cannot verify [new statement imports](statement-profile.md#admitted-messages).
+Existing imports retain their original interpretation.
+
+## Microsoft Store certification — checked 2026-12-30 UTC
+
+Partner Center shows Submission 1 for iSpentIt **1.0.8.0 x64** has passed
+certification and is **Ready to publish**. The manual hold remains in place.
+The app has not been published through the Store. The next candidate is
+**1.0.9.0**. Its [Store checks and submission](microsoft-store.md#verify-and-submit)
+are separate from both the existing certification and the GitHub release.
+
+The 1.0.8 upload record identifies `iSpentIt-1.0.8-windows-x64.msix`,
+built from `9848791`, 68,304,080 bytes, SHA-256
+`52c53818860e68ad54404b0579128fe26a54fbae6f81a5e33267f436991ff0d7`.
+A locally signed test copy passed all 13 required Windows App Certification
+Kit tests. The optional [Blocked executables findings](microsoft-store.md#blocked-executables-investigation)
+matched the 24 previously investigated. Native checks covered in-place
+upgrade from the 1.0.7.0 test package, consent, opening both extensions,
+password changes, cross-installation locks, Rules, crash recovery between
+commits and file preservation after uninstall. Store delivery, full S mode
+support and mixed-DPI transitions remain unverified.
 
 ## GitHub release 1.0.8 — 2026-12-22 UTC
 
@@ -33,23 +57,6 @@ synthetic file, replaced the test app and relaunched in smoke mode.
 
 Native Windows and Linux direct-install workflows, recovery and full
 release suites remain unverified here, as does launch on macOS 14.4.
-
-## Microsoft Store preparation — 2026-12-22 UTC
-
-The [Windows x64 development MSIX](microsoft-store.md#development-msix-verification)
-uses version `1.0.7.0` at commit `05c5979`. It includes numbered rule
-positions and **Move…**, added after `v1.0.7`. A separately signed test copy
-passed installation, synthetic file creation, cross-installation locking
-in both directions and document preservation on uninstall. The unsigned
-original matched its recorded SHA-256.
-
-The [PerMonitorV2 rebuild](microsoft-store.md#permonitorv2-verification)
-passed all 13 required Windows App Certification Kit tests. The
-[Blocked executables investigation](microsoft-store.md#blocked-executables-investigation)
-accounted for all 24 findings in the failed optional test. Full Windows
-S mode compatibility remains unverified. Repeat the kit checks on the
-1.0.8 Store package before submission. The remaining native
-workflows and Store submission are pending.
 
 ## GitHub release 1.0.7 — 2026-12-21 UTC
 
