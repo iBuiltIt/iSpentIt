@@ -12,6 +12,12 @@ that uses the file.** Make a separate copy after a successful close.
 Older builds cannot verify [new statement imports](statement-profile.md#admitted-messages).
 Existing imports retain their original interpretation.
 
+## Next steps
+
+1.0.9 is closed. The [1.0.10 roadmap](roadmap.md) puts the **post-import
+summary** first, with links to inspect automatic merges, linked transfers
+and remaining Review questions. Implementation is on hold pending owner Go.
+
 ## GitHub release 1.0.9 — 2026-12-30 UTC
 
 [iSpentIt 1.0.9](https://github.com/iBuiltIt/iSpentIt/releases/tag/v1.0.9)

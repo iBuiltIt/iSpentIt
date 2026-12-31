@@ -4,6 +4,8 @@ Start with [contributor instructions](../AGENTS.md), [project status](status.md)
 and the [source layout](project-layout.md). Read the contracts for the work at
 hand, then check the implementation and tests.
 
+**Next steps** are in the [product roadmap](roadmap.md).
+
 | Area | Start here |
 | --- | --- |
 | Build and verification | [Application build and test commands](building.md), [Linux setup](linux-development-setup.md), [Windows setup](windows-development-setup.md), [fuzzing and recovery checks](hardening.md) |
