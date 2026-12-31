@@ -1,7 +1,5 @@
 # iSpentIt™
 
-iSpentIt was previously known as SpentIt. Starting with version 1.0.7, the name aligns with the iBuiltIt family of applications. **Install 1.0.7 manually** on Mac, Windows, and Linux. [Installation steps](doc/updates.md#installing-107).
-
 I developed iSpentIt so I could get an answer to this one simple question: "Where did my money go?"
 
 iSpentIt is a single-user desktop program. It brings your transactions together, sorts them into categories that mean something to you, and shows where the money actually went.
@@ -12,8 +10,16 @@ There is no budget to keep, no tax preparation, and no investment tracking. iSpe
 
 Your data stays on your own computer. If you would like the file to stay private, give it a password and iSpentIt encrypts it for you. Read the [privacy policy](PRIVACY.md).
 
-iSpentIt was developed with the aid of AI.  It has been tested on macOS, Windows and Linux.  
-[Download iSpentIt now](https://github.com/iBuiltIt/iSpentIt/releases)
+iSpentIt was developed with the aid of AI. It has been tested on macOS, Windows and Linux.
+
+## Download iSpentIt
+
+- [Microsoft Store for Windows](https://apps.microsoft.com/detail/9N6MXGP735X1) — The Store handles updates.
+- [GitHub Releases for macOS, Windows and Linux](https://github.com/iBuiltIt/iSpentIt/releases/latest) — Check for updates in iSpentIt’s **Settings**.
+
+**Moving from SpentIt 1.0.6 or earlier?** [Install iSpentIt manually](doc/updates.md#installing-ispentit), then choose **Browse…** to open your existing file.
+
+**Using the same file on several computers?** Close it successfully and make a backup. Update every copy of iSpentIt to 1.0.9 or later before importing OFX, QFX, QBO or ASO statements. Older versions may be unable to reopen the file after a new import.
 
 [Watch iSpentIt in action - 40 seconds](https://youtu.be/tC_EH4smn28)  
 

@@ -52,7 +52,8 @@ in the packaged `iSpentIt.exe` matched the Windows checkout.
 
 This build includes numbered rule positions and **Move…**, added after the
 [GitHub 1.0.7 release](status.md#github-release-107--2026-12-21-utc).
-Keep it as a development baseline. See [project status](status.md) for the certified 1.0.8.0 submission.
+Keep it as a development baseline. See [project status](status.md) for the
+first Store release and its verification results.
 
 The Windows checks used a separate copy signed with a temporary certificate.
 

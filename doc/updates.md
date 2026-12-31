@@ -3,22 +3,27 @@
 The [Microsoft Store build](microsoft-store.md) receives updates through the
 Store. It and the default development build omit the GitHub updater and
 hide the update controls in Settings. Neither reads or changes the GitHub
-update preferences. The rest of this page covers direct downloads, which
-`tools/package.py` builds with GitHub updates enabled.
+update preferences. `tools/package.py` builds direct downloads with GitHub
+updates enabled.
 
-## Installing 1.0.7
+## Installing iSpentIt
 
-**Install 1.0.7 manually on all platforms.** Quit SpentIt and download
-the installer for your computer from [GitHub Releases](https://github.com/iBuiltIt/iSpentIt/releases).
+SpentIt became iSpentIt in version 1.0.7. If you use SpentIt 1.0.6 or
+earlier, close your file, make a separate backup and quit SpentIt.
+Install the latest iSpentIt manually.
 
-- **Mac** — Open the DMG, drag iSpentIt to Applications, eject the image,
-  and open iSpentIt from Applications.
-- **Windows** — Run the downloaded setup EXE.
-- **Linux** — Run `sh iSpentIt-1.0.7-linux-x64-setup.run` in the download folder.
+- **Windows** — Get [iSpentIt from the Microsoft Store](https://apps.microsoft.com/detail/9N6MXGP735X1)
+  or run the setup EXE from [GitHub Releases](https://github.com/iBuiltIt/iSpentIt/releases/latest).
+- **Mac** — Open the DMG from GitHub Releases, drag iSpentIt to Applications,
+  eject the image and open iSpentIt from Applications.
+- **Linux** — Download the Linux installer from GitHub Releases. In the
+  download folder, run `sh iSpentIt-1.0.9-linux-x64-setup.run` for version
+  1.0.9. For a later release, use its filename.
 
 Choose **Browse…** and open your existing `.spentit` file with its usual
-password if prompted. App settings and saved credentials do not carry over.
-Starting with iSpentIt 1.0.7, use **Install** for subsequent updates.
+password if prompted. App settings and saved credentials do not carry over
+from SpentIt. The Store handles updates for its edition. The steps below
+apply to GitHub downloads.
 
 ## Check
 

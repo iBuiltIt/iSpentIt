@@ -1,6 +1,7 @@
 # Project status
 
-iSpentIt 1.0.9 is the latest stable GitHub release. It uses rules database version 2.
+iSpentIt 1.0.9 is available on GitHub and in the [Microsoft Store](https://apps.microsoft.com/detail/9N6MXGP735X1).
+It uses rules database version 2.
 Authenticated version-1 files upgrade transactionally. The rules-off build still writes version 69. iSpentIt
 JSON exchange remains version 1. See [release schema](release-schema.md) and
 [file exchange](file-exchange.md). For implementation work, use the
@@ -37,27 +38,59 @@ A disposable build of the 1.0.8 Mac updater verified the public 1.0.9
 download, closed a synthetic file, installed the release and relaunched
 in smoke mode. The installed executable matched the signed release.
 
-Native Windows and Linux installation, recovery and full release suites
-remain unverified here, as does launch on macOS 14.4.
+The direct Windows and Linux installers and full native suites remain
+unverified here, as does launch on macOS 14.4. The Store checks below
+used the staged Windows direct executable for comparison.
 
-## Microsoft Store certification — checked 2026-12-30 UTC
+## Microsoft Store 1.0.9.0 — 2026-12-31 UTC
 
-Partner Center shows Submission 1 for iSpentIt **1.0.8.0 x64** has passed
-certification and is **Ready to publish**. The manual hold remains in place.
-The app has not been published through the Store. The next candidate is
-**1.0.9.0**. Its [Store checks and submission](microsoft-store.md#verify-and-submit)
-are separate from both the existing certification and the GitHub release.
+[iSpentIt for Windows x64](https://apps.microsoft.com/detail/9N6MXGP735X1)
+was published on 31 December after certification and owner approval.
+Partner Center confirmed **In Microsoft Store**, 42 markets and a base price
+of CAD 0. The Canadian listing showed iBuiltIt, all three screenshots,
+the shared-file warning and the 1.0.9 source and rebuild links.
+The Store manages updates for this edition.
+See [Microsoft Store distribution](microsoft-store.md) for the release process.
 
-The 1.0.8 upload record identifies `iSpentIt-1.0.8-windows-x64.msix`,
-built from `9848791`, 68,304,080 bytes, SHA-256
-`52c53818860e68ad54404b0579128fe26a54fbae6f81a5e33267f436991ff0d7`.
-A locally signed test copy passed all 13 required Windows App Certification
-Kit tests. The optional [Blocked executables findings](microsoft-store.md#blocked-executables-investigation)
-matched the 24 previously investigated. Native checks covered in-place
-upgrade from the 1.0.7.0 test package, consent, opening both extensions,
-password changes, cross-installation locks, Rules, crash recovery between
-commits and file preservation after uninstall. Store delivery, full S mode
-support and mixed-DPI transitions remain unverified.
+The unsigned upload `iSpentIt-1.0.9-windows-x64.msix` came from
+[`3798c91`](https://github.com/iBuiltIt/iSpentIt/commit/3798c91518d68d8dd68681356391b2747f2e3e30)
+at tag `v1.0.9`. It was 68,394,746 bytes with SHA-256
+`ae804ea9880c3c327107cd8660f2b87d326a984b8057b5c7375ddd5f9ec6d1fd`.
+
+**Store installation.** On Windows 11, installation from Microsoft Store
+registered `iBuiltIt.iSpentIt_1.0.9.0_x64__4n6wex4m103ha` with signature
+kind Store and status Ok. About showed 1.0.9 build 3798c91 (Release).
+The privacy policy opened before consent. After quitting without agreeing,
+the next launch asked for consent again. Help included Store update
+instructions. Searching Help for GitHub returned no matches. Settings
+omitted the GitHub updater.
+
+Explorer opened protected `.ispentit` and `.spentit` files with spaces in
+their names. Each edition refused concurrent access while the other held
+the same file. Dragging a synthetic QIF onto the Store ledger added two
+purchases. After quitting without accepting and reopening, both remained
+New and the balance was CAD −20.00. This check used an existing Windows
+developer PC with isolated settings. A clean device, screen reader, full
+S mode support and mixed-DPI transitions remain unverified.
+
+**Pre-submission checks.** A separately signed test copy passed all 13
+required and 10 of 11 optional Windows App Certification Kit tests. The optional [Blocked executables](microsoft-store.md#blocked-executables-investigation)
+check reported the same 19 DLL findings as 1.0.8.0. The additional executable
+match occurred in compressed PNG data in the bundled Help.
+Windows tests covered an in-place upgrade from the 1.0.8.0 test package,
+consent, password changes, both file extensions, cross-edition locking,
+rule ordering, recovery between commits, Undo and Redo, and preservation
+of both synthetic files after uninstall.
+
+### Earlier held Store submission
+
+The certified 1.0.8.0 package was replaced before publication.
+`iSpentIt-1.0.8-windows-x64.msix` came from `9848791`, 68,304,080 bytes,
+SHA-256 `52c53818860e68ad54404b0579128fe26a54fbae6f81a5e33267f436991ff0d7`.
+A locally signed copy passed all 13 required tests and reproduced the
+24 optional findings. It passed the upgrade from the 1.0.7.0 test package,
+consent, both extensions, password changes, cross-installation locks,
+Rules, recovery between commits and file preservation after uninstall.
 
 ## GitHub release 1.0.8 — 2026-12-22 UTC
 
@@ -93,7 +126,7 @@ release suites remain unverified here, as does launch on macOS 14.4.
 was published as the latest stable release from tag `v1.0.7` at
 commit [`c7e695a`](https://github.com/iBuiltIt/iSpentIt/commit/c7e695a4d49deef1898c4cf155ff0d26692183b7).
 
-**A [manual installation](updates.md#installing-107) is required on all three platforms.**
+**A [manual installation](updates.md#installing-ispentit) is required on all three platforms.**
 The renamed app opens existing `.spentit` files. New files use `.ispentit`.
 Settings and saved credentials do not carry over.
 
