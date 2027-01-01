@@ -1,6 +1,12 @@
 # iSpentIt™
 
-I developed iSpentIt so I could get an answer to this one simple question: "Where did my money go?"
+### Track your spending without adding to it.
+
+I developed iSpentIt so I could get an answer to this one simple question. **Where did my money go?**
+
+iSpentIt is completely free, now and forever. You get the whole application, with every feature included. No trial period. No subscriptions. No in-app purchases. No premium edition.
+
+I built it for myself and I am happy to share it with you, for free.
 
 iSpentIt is a single-user desktop program. It brings your transactions together, sorts them into categories that mean something to you, and shows where the money actually went.
 
